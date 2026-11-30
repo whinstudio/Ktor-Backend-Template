@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The template gate. For each variant the repository is copied to a temporary directory without its git data and build
-# output, the markers are resolved (tools/resolve-markers.sh, sharing first, then sample) and the copy is checked:
+# The template gate. For each variant the repository is copied to a temporary directory without its git data, build
+# output and git-ignored files, the markers are resolved (tools/resolve-markers.sh, sharing first, then sample) and the
+# copy is checked:
 #   full         sharing on,  sample on
 #   sharing-off  sharing off, sample on   (no sharing word: space, invite, member)
 #   cmp          sharing on,  sample off  (no sample word: feature/sample, /items, Item…, V3__sample; no Docker image)
@@ -45,9 +46,16 @@ check() {
     fi
 }
 
+# Leaves out what git ignores (local tool folders, notes, IDE files), so only the repository's files, and new ones not
+# yet added, reach a variant. The paths are anchored at the root and their wildcard characters escaped for rsync.
+ignored_paths() {
+    (cd "$root" && git ls-files --others --ignored --exclude-standard --directory 2>/dev/null) |
+        sed -e 's/[][*?\\]/\\&/g' -e 's|^|/|'
+}
+
 copy() {
     rsync -a --exclude /.git --exclude /build --exclude /.gradle --exclude /.kotlin --exclude /.local-server \
-        --exclude /.idea --exclude .claude --exclude .DS_Store "$root/" "$1/"
+        --exclude /.idea --exclude .claude --exclude .DS_Store --exclude-from=<(ignored_paths) "$root/" "$1/"
 }
 
 # option_paths_exist <option>: every path of tools/<option>-paths.txt exists, so the list is not stale.

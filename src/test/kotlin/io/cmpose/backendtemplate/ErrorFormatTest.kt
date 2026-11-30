@@ -1,6 +1,8 @@
 package io.cmpose.backendtemplate
 
 import ch.qos.logback.classic.Level
+import io.cmpose.backendtemplate.plugins.ErrorReporter
+import io.cmpose.backendtemplate.plugins.FailedRequest
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -67,9 +69,52 @@ class ErrorFormatTest {
             body,
         )
         assertFalse(body.contains("password"))
-        val errors = logs.filter { it.level == Level.ERROR }
-        assertTrue(errors.any { it.formattedMessage.startsWith("Unhandled error: java.lang.IllegalStateException") })
+        val error = logs.single { it.level == Level.ERROR }.formattedMessage
+        assertTrue(error.startsWith("Unhandled error: java.lang.IllegalStateException"), error)
+        assertEquals("java.lang.IllegalStateException", error.lines()[1], error)
+        // The frames say where it failed: the route in TestRoutes.kt.
+        assertTrue(Regex("\n\tat [^\n]+\\(TestRoutes\\.kt:\\d+\\)").containsMatchIn(error), error)
         logs.forEach { assertFalse(it.fullText().contains("password"), "log leaks the message: ${it.fullText()}") }
+    }
+
+    @Test
+    fun anErrorReporterGetsTheErrorAndTheRequest() {
+        val reported = mutableListOf<Pair<Throwable, FailedRequest>>()
+        lateinit var status: HttpStatusCode
+        testApplication {
+            application {
+                val reporter = ErrorReporter { e, request -> reported += e to request }
+                module(AppDeps(testConfig(), testDeps().jwkProvider, db = null, errorReporter = reporter))
+                testRoutes()
+            }
+            status = client.get("/test/boom") { header("X-Request-Id", "req-500") }.status
+            // Handled errors are not reported.
+            client.get("/test/missing")
+            client.get("/test/invalid")
+        }
+        assertEquals(HttpStatusCode.InternalServerError, status)
+        val (error, request) = reported.single()
+        assertTrue(error is IllegalStateException)
+        assertEquals(FailedRequest("req-500", "GET", "/test/boom"), request)
+    }
+
+    @Test
+    fun aFailingErrorReporterDoesNotChangeTheAnswer() {
+        lateinit var body: String
+        val logs = capturedLogs {
+            testApplication {
+                application {
+                    val failing = ErrorReporter { _, _ -> throw IllegalArgumentException("reporter secret") }
+                    module(AppDeps(testConfig(), testDeps().jwkProvider, db = null, errorReporter = failing))
+                    testRoutes()
+                }
+                body = client.get("/test/boom") { header("X-Request-Id", "req-500") }.bodyAsText()
+            }
+        }
+        assertEquals("""{"error":{"code":"INTERNAL","message":"Internal error","requestId":"req-500"}}""", body)
+        val warning = logs.single { it.level == Level.WARN && it.formattedMessage.startsWith("Error reporter failed") }
+        assertEquals("Error reporter failed: java.lang.IllegalArgumentException", warning.formattedMessage)
+        logs.forEach { assertFalse(it.fullText().contains("reporter secret"), it.fullText()) }
     }
 
     @Test

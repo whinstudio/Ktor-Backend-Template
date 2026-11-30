@@ -3,6 +3,7 @@
 package io.cmpose.backendtemplate.users
 
 import io.cmpose.backendtemplate.auth.requireUser
+import io.cmpose.backendtemplate.auth.requireUserUnlessDeleted
 import io.cmpose.backendtemplate.files.FileRepository
 import io.cmpose.backendtemplate.files.FileStore
 import io.cmpose.backendtemplate.files.removeFiles
@@ -79,15 +80,16 @@ fun Route.userRoutes(
     /*
      * Account deletion (App Store rule 5.1.1(v)) is permanent: the user row goes, and ON DELETE CASCADE takes the
      * identity mappings and every row that points at the user; then the user's files leave the disk. The client
-     * deletes the Firebase user afterwards; until then the same token creates a new, empty user. Calling it again is
-     * still a 204.
+     * deletes the Firebase user afterwards; until then the same session's tokens are 401 ACCOUNT_DELETED everywhere
+     * else, they do not create a new user. Calling it again is still a 204.
      */
     // cmpose:sharing
     // The spaces the user owns go with everything in them; in other people's spaces only their membership goes.
     // /cmpose:sharing
     rateLimit(SENSITIVE_LIMIT) {
         delete("/api/v1/me") {
-            val user = call.requireUser()
+            // Already deleted: nothing left to do.
+            val user = call.requireUserUnlessDeleted() ?: return@delete call.respond(HttpStatusCode.NoContent)
             // cmpose:sharing-off: val paths = users.delete(user) { files.pathsOf(user) }
             val paths = users.delete(user) { files.pathsIn(spaces.ownedBy(user)) }
             // The rows are gone; a file left on disk is only logged, so the deletion still succeeds.

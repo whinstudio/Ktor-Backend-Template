@@ -1,6 +1,7 @@
 package io.cmpose.backendtemplate.users
 
 import io.cmpose.backendtemplate.auth.VerifiedIdentity
+import io.cmpose.backendtemplate.auth.identityHash
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.ReferenceOption
 import org.jetbrains.exposed.sql.SortOrder
@@ -13,8 +14,10 @@ import org.jetbrains.exposed.sql.insertIgnore
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.update
+import org.jetbrains.exposed.sql.upsert
 import org.jetbrains.exposed.sql.vendors.ForUpdateOption
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /** Our own id for a user; a provider's subject (the Firebase uid) is only mapped to it, never used in its place. */
 @JvmInline
@@ -55,8 +58,23 @@ object UserIdentities : Table("user_identities") {
     override val primaryKey = PrimaryKey(provider, subject)
 }
 
+/** Added by V6__deleted_accounts.sql: the [identityHash] of each identity of a deleted account, and when it went. */
+object DeletedIdentities : Table("deleted_identities") {
+    val identityHash = text("identity_hash")
+    val deletedAt = long("deleted_at")
+    override val primaryKey = PrimaryKey(identityHash)
+}
+
+/** The token's identity belongs to an account deleted after the token's sign-in: no new account is created for it. */
+class AccountDeletedException : RuntimeException("Account deleted")
+
+/**
+ * Users and their sign-in identities. [clockSkewSeconds] (`JWT_CLOCK_SKEW_SECONDS`) is how far the sign-in time of a
+ * token may be off from this server's clock; see [resolveOrCreate].
+ */
 class UserRepository(
     private val db: Database,
+    private val clockSkewSeconds: Long = 0,
     // cmpose:sharing
     /** Runs in the transaction that creates a user, so a new user never exists without it (the personal space). */
     private val onCreated: (UserId) -> Unit = {},
@@ -67,6 +85,13 @@ class UserRepository(
      * email follows a token whose email is verified, a token with an unverified email clears it (nobody can claim an
      * address they do not control), and a token without one keeps the stored value.
      *
+     * An identity whose account was deleted ([delete]) gets no new account from a token of a sign-in before the
+     * deletion: the token's `auth_time` ([VerifiedIdentity.authTime]) at or before the deletion time plus
+     * [clockSkewSeconds], or unknown, throws [AccountDeletedException]. Refreshing a token keeps its `auth_time`, so a
+     * session that outlived the deletion stays refused however long the app keeps refreshing it. A sign-in after the
+     * deletion (a later `auth_time`) is the user coming back: the record of the deletion goes and a new, empty account
+     * starts. (Deleting the Firebase user, as the app does after the deletion, makes a new sign-up a new uid anyway.)
+     *
      * Safe under concurrent first requests: the identity insert is `ON CONFLICT DO NOTHING`, and the loser of the race
      * drops the user row it created and reads the winner's mapping.
      */
@@ -76,6 +101,7 @@ class UserRepository(
             if (identity.email != null && verifiedEmail != email) updateEmail(identity, verifiedEmail)
             return@transaction user
         }
+        refuseIfDeleted(identity)
         val user = UUID.randomUUID()
         Users.insert {
             it[id] = user
@@ -126,8 +152,9 @@ class UserRepository(
     }
 
     /**
-     * Removes the user row; ON DELETE CASCADE removes its identity mappings and whatever else points at it. The next
-     * valid token of the same subject then creates a new user. A user that does not exist is a no-op.
+     * Removes the user row; ON DELETE CASCADE removes its identity mappings and whatever else points at it. Each of its
+     * identities is recorded as deleted (its [identityHash] and the time, nothing else), so a token from a sign-in
+     * before now creates no new user (see [resolveOrCreate]). A user that does not exist is a no-op.
      */
     fun delete(user: UserId) {
         delete(user) { }
@@ -141,8 +168,37 @@ class UserRepository(
     fun <T> delete(user: UserId, collect: () -> T): T = transaction(db) {
         Users.selectAll().where { Users.id eq user.value }.forUpdate().firstOrNull()
         val collected = collect()
+        recordDeletion(user, System.currentTimeMillis())
         Users.deleteWhere { id eq user.value }
         collected
+    }
+
+    // Needs a transaction; a deletion recorded earlier for the same identity takes the new time.
+    private fun recordDeletion(user: UserId, at: Long) {
+        UserIdentities.select(UserIdentities.provider, UserIdentities.subject)
+            .where { UserIdentities.userId eq user.value }
+            .map { identityHash(it[UserIdentities.provider], it[UserIdentities.subject]) }
+            .forEach { hash ->
+                DeletedIdentities.upsert {
+                    it[DeletedIdentities.identityHash] = hash
+                    it[deletedAt] = at
+                }
+            }
+    }
+
+    // Needs a transaction; see [resolveOrCreate] for the rule.
+    private fun refuseIfDeleted(identity: VerifiedIdentity) {
+        val hash = identityHash(identity.provider, identity.subject)
+        val deletedAt = DeletedIdentities.select(DeletedIdentities.deletedAt)
+            .where { DeletedIdentities.identityHash eq hash }
+            .singleOrNull()
+            ?.get(DeletedIdentities.deletedAt)
+            ?: return
+        val signedInAt = identity.authTime?.let { TimeUnit.SECONDS.toMillis(it) }
+        if (signedInAt == null || signedInAt <= deletedAt + TimeUnit.SECONDS.toMillis(clockSkewSeconds)) {
+            throw AccountDeletedException()
+        }
+        DeletedIdentities.deleteWhere { DeletedIdentities.identityHash eq hash }
     }
 
     private fun existing(identity: VerifiedIdentity): Pair<UserId, String?>? = UserIdentities.selectAll()

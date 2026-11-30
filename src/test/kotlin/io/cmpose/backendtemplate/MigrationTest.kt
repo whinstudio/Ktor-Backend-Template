@@ -17,11 +17,13 @@ class MigrationTest {
             }
             names
         }
-        // cmpose:sample-off: val core = listOf("files", "flyway_schema_history", "user_identities", "users")
-        val core = listOf("files", "flyway_schema_history", "items", "user_identities", "users")
+        // cmpose:sample-off: val core = listOf("deleted_identities", "files", "flyway_schema_history", "user_identities", "users")
+        val core = listOf("deleted_identities", "files", "flyway_schema_history", "items", "user_identities", "users")
         // cmpose:sharing-off: val expected = core
         val expected = (core + listOf("invites", "space_members", "spaces")).sorted()
         assertEquals(expected, tables)
+        val index = "SELECT 1 FROM pg_indexes WHERE tablename = 'files' AND indexname = 'files_path'"
+        assertEquals(true, transaction(db) { exec(index) { it.next() } }, "V7__file_path_index.sql ran")
         // cmpose:sharing
         val sql = "SELECT 1 FROM information_schema.columns WHERE table_name = 'invites' AND column_name = 'revoked_at'"
         assertEquals(true, transaction(db) { exec(sql) { it.next() } }, "V5__invite_revoke.sql ran")

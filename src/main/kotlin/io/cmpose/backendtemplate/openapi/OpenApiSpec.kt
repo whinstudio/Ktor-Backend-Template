@@ -122,7 +122,7 @@ private fun JsonObjectBuilder.accountPaths() {
             fails(Unauthorized)
         })
         put("delete", operation("Deletes the account and everything it owns, for good") {
-            returns(NoContent, "Deleted (also when called again)")
+            returns(NoContent, "Deleted (also when called again, with a token of the deleted account)")
             fails(Unauthorized, TooManyRequests)
         })
     }
@@ -182,7 +182,7 @@ private fun JsonObjectBuilder.errorSchema() {
         put("message", string())
     }
     val detail = objectOf(listOf("code", "message", "requestId")) {
-        put("code", string(description = "A constant such as NOT_FOUND or BAD_REQUEST"))
+        put("code", string(description = "A constant such as NOT_FOUND, BAD_REQUEST or ACCOUNT_DELETED"))
         put("message", string())
         put("requestId", string())
         put("fields", arrayOf(field))
@@ -326,7 +326,9 @@ private fun JsonObjectBuilder.sharingSchemas() {
     put("Member", objectOf(listOf("userId", "displayName", "email", "role", "joinedAt")) {
         put("userId", uuid())
         put("displayName", string(description = "The name the member chose to show, else null").nullable())
-        put("email", string(description = "The verified email, else null").nullable())
+        val email = "The verified email, else null; also null for another member's when the server hides members' " +
+            "emails from all but OWNERs (MEMBER_EMAILS_VISIBLE_TO=owners) and the caller is no OWNER"
+        put("email", string(description = email).nullable())
         put("role", schema("Role"))
         put("joinedAt", int64())
     })
@@ -381,7 +383,8 @@ private fun JsonObjectBuilder.components() {
         listOf(
             "Error" to "Error",
             "BadRequest" to "Invalid input; fields names each invalid field",
-            "Unauthorized" to "No valid bearer token",
+            "Unauthorized" to "No valid bearer token (UNAUTHORIZED), or one from a sign-in before its account was " +
+                "deleted (ACCOUNT_DELETED)",
             "NotFound" to "Missing, or not the caller's (the two are not told apart)",
         ).forEach { (name, description) ->
             putJsonObject(name) {

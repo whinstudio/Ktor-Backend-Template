@@ -14,10 +14,14 @@ import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.plugins.UnsupportedMediaTypeException
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.contentType
+import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
 import io.ktor.server.response.respond
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import java.sql.SQLException
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /** One invalid input field of a validation error. */
 @Serializable
@@ -60,8 +64,9 @@ data class ErrorBody(val error: ErrorDetail)
 private const val MAX_CAUSES = 8
 
 /**
- * What the log says about an unexpected error: exception class names along the cause chain, plus the SQLState of a
- * database error. Never the messages or stack text: a database error's message quotes the statement and the failing
+ * What the log says about an unexpected error in one line: exception class names along the cause chain, plus the
+ * SQLState of a database error ([stackFrames] adds the frames). Never the messages, nor the JVM's own stack trace
+ * text, which starts each exception with its message: a database error's message quotes the statement and the failing
  * row, which hold user ids and emails; other messages may quote secrets.
  */
 internal fun describe(e: Throwable): String {
@@ -72,6 +77,61 @@ internal fun describe(e: Throwable): String {
 }
 
 private fun Throwable.causes() = generateSequence(this) { it.cause }.take(MAX_CAUSES)
+
+private const val MAX_FRAMES = 60
+
+/**
+ * [e]'s stack trace without its messages, in the JVM's layout: [e], its suppressed exceptions (`Suppressed:`,
+ * indented) and its causes (`Caused by:`), each by class name (and SQLState), then its frames (at most [MAX_FRAMES];
+ * frames shared with the enclosing exception are counted, not repeated). At most [MAX_CAUSES] exceptions in all.
+ * Class, method and file names and line numbers come from the code, never from data, so they are safe to log; the
+ * messages are not (see [describe]).
+ */
+internal fun stackFrames(e: Throwable): String = buildString {
+    appendTrace(e, emptyArray(), caption = "", indent = "", Collections.newSetFromMap(IdentityHashMap()))
+}
+
+private fun StringBuilder.appendTrace(
+    e: Throwable,
+    enclosing: Array<StackTraceElement>,
+    caption: String,
+    indent: String,
+    written: MutableSet<Throwable>,
+) {
+    // A cycle in the chain is written once.
+    if (written.size >= MAX_CAUSES || !written.add(e)) return
+    if (isNotEmpty()) append('\n')
+    append(indent).append(caption).append(e::class.java.name)
+    (e as? SQLException)?.sqlState?.let { append(" (SQLState ").append(it).append(')') }
+    val frames = e.stackTrace
+    val shown = (frames.size - commonTail(frames, enclosing)).coerceAtMost(MAX_FRAMES)
+    frames.take(shown).forEach { append('\n').append(indent).append("\tat ").append(it.redacted()) }
+    if (frames.size > shown) append('\n').append(indent).append("\t... ").append(frames.size - shown).append(" more")
+    e.suppressed.forEach { appendTrace(it, frames, "Suppressed: ", "$indent\t", written) }
+    e.cause?.let { appendTrace(it, frames, "Caused by: ", indent, written) }
+}
+
+// How many frames at the end of [frames] equal the end of [enclosing]: the calls they share.
+private fun commonTail(frames: Array<StackTraceElement>, enclosing: Array<StackTraceElement>): Int {
+    var common = 0
+    while (common < frames.size && common < enclosing.size &&
+        frames[frames.size - 1 - common] == enclosing[enclosing.size - 1 - common]
+    ) {
+        common++
+    }
+    return common
+}
+
+// `class.method(File.kt:12)`, without the class loader and module prefixes `StackTraceElement.toString` may add.
+private fun StackTraceElement.redacted(): String {
+    val location = when {
+        isNativeMethod -> "Native Method"
+        fileName == null -> "Unknown Source"
+        lineNumber >= 0 -> "$fileName:$lineNumber"
+        else -> fileName
+    }
+    return "$className.$methodName($location)"
+}
 
 private const val FOREIGN_KEY_VIOLATION_SQL_STATE = "23503"
 
@@ -89,6 +149,13 @@ suspend fun ApplicationCall.respondError(
     quota: String? = null,
 ) {
     respond(status, ErrorBody(ErrorDetail(code, message, requestId, fields.ifEmpty { null }, minVersion, quota)))
+}
+
+// The reporter's own failure is logged by class name only and does not change the answer.
+private fun ApplicationCall.report(reporter: ErrorReporter, e: Throwable) {
+    val failed = FailedRequest(requestId, request.httpMethod.value, redactedPath(request.path()))
+    runCatching { reporter.report(e, failed) }
+        .onFailure { application.log.warn("Error reporter failed: {}", describe(it)) }
 }
 
 private suspend fun ApplicationCall.respondPayloadTooLarge() =
@@ -112,9 +179,10 @@ private suspend fun ApplicationCall.respondMalformedBody() =
 /**
  * Renders every failure as the shared error body. An [ApiException] keeps its status, code and message; a body that
  * cannot be read is a 400, one over the size limit a 413; anything else is a 500 whose detail goes only to the log
- * (class names, see [describe]). Bare statuses (an unknown route, a rate limit) get the same body.
+ * (class names and stack frames, never messages: see [describe] and [stackFrames]) and to [reporter], when there is
+ * one. Bare statuses (an unknown route, a rate limit) get the same body.
  */
-fun Application.installErrors() {
+fun Application.installErrors(reporter: ErrorReporter? = null) {
     install(StatusPages) {
         exception<ApiException> { call, e ->
             // An audit line without personal data; the request log already has the request id and the user id.
@@ -148,7 +216,8 @@ fun Application.installErrors() {
             if (call.bodyTooLarge(e)) {
                 call.respondPayloadTooLarge()
             } else {
-                call.application.log.error("Unhandled error: {}", describe(e))
+                call.application.log.error("Unhandled error: {}\n{}", describe(e), stackFrames(e))
+                reporter?.let { call.report(it, e) }
                 call.respondError(HttpStatusCode.InternalServerError, "INTERNAL", "Internal error")
             }
         }

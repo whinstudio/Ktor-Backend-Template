@@ -20,7 +20,7 @@ One sample feature shows the shape to copy.
 | `src/main/kotlin/.../config` | `AppConfig`: every setting, read from the environment |
 | `src/main/kotlin/.../plugins` | errors, security headers, CORS, body limits, rate limits, request ids, client version |
 | `src/main/kotlin/.../auth`, `users` | token verification, `requireUser()`, `GET` and `DELETE /api/v1/me`, the profile (`PUT /api/v1/me/profile`: display name) |
-| `src/main/kotlin/.../files` | uploads (type read from the bytes) and downloads |
+| `src/main/kotlin/.../files` | uploads (type read from the bytes), downloads and the orphan file sweep |
 <!-- cmpose:sample -->
 | `src/main/kotlin/.../feature/sample` | the sample feature (`/api/v1/items`, paged; `/api/v1/items/recent`, one response): the shape to copy |
 <!-- /cmpose:sample -->
@@ -63,10 +63,12 @@ and the tests.
   {"error":{"code":"BAD_REQUEST","message":"Invalid display name","requestId":"…","fields":[{"field":"displayName","message":"…"}]}}
   ```
 
-  Codes: `BAD_REQUEST`, `UNAUTHORIZED`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `PAYLOAD_TOO_LARGE`,
-  `UNSUPPORTED_MEDIA_TYPE`, `CLIENT_UPGRADE_REQUIRED`, `RATE_LIMITED`, `INTERNAL`, `AUTH_UNAVAILABLE`,
-  `UPLOADS_BUSY`, `DOWNLOADS_BUSY`, `QUOTA_EXCEEDED` (409, with `quota` naming the limit reached: `storage`). A 500
-  carries no detail beyond the request id.
+  Codes: `BAD_REQUEST`, `UNAUTHORIZED`, `ACCOUNT_DELETED` (401, see below), `NOT_FOUND`, `METHOD_NOT_ALLOWED`,
+  `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `CLIENT_UPGRADE_REQUIRED`, `RATE_LIMITED`, `INTERNAL`,
+  `AUTH_UNAVAILABLE`, `UPLOADS_BUSY`, `DOWNLOADS_BUSY`, `QUOTA_EXCEEDED` (409, with `quota` naming the limit reached:
+  `storage`). A 500 carries no detail beyond the request id; its log line names the exception classes and their stack
+  frames, never their messages. To send such errors to Sentry or OpenTelemetry as well, pass an `ErrorReporter`
+  (`plugins/ErrorReporter.kt`) as `AppDeps.errorReporter`; it gets the whole exception and must scrub its messages.
   <!-- cmpose:sharing -->
   With sharing also: `LAST_OWNER` (409, a space needs at least one owner), and on accepting an invite `INVITE_USED`
   (409, already used; also on revoking a used one), `INVITE_REVOKED` (410, revoked by an owner) and `INVITE_EXPIRED`
@@ -84,6 +86,7 @@ and the tests.
     One built before invite revocation shows a `revoked` invite preview as an unknown error, takes
     `QUOTA_EXCEEDED` on accepting an invite for "already used" (both are 409) and `INVITE_REVOKED` for "expired".
     <!-- /cmpose:sharing -->
+    One built before `ACCOUNT_DELETED` takes it as any other 401.
     After deploying such a server, raise `MIN_CLIENT_VERSION` to the first app release that knows the new answers,
     so older apps are sent to update.
   - A rate-limited request gets 429 `RATE_LIMITED` with `Retry-After`. The strict limit
@@ -95,6 +98,13 @@ and the tests.
     <!-- /cmpose:sharing -->
 - A missing or invalid token is 401 `UNAUTHORIZED`. When Google's keys cannot be fetched and none is cached, the answer
   is 503 `AUTH_UNAVAILABLE`, so the app retries instead of signing out.
+- After `DELETE /api/v1/me` a token of that Firebase user from a sign-in before the deletion is 401 `ACCOUNT_DELETED`
+  on every route instead of creating a new, empty account; the app signs out. The rule is the token's `auth_time` (when
+  the user signed in, kept when a token is refreshed): at or before the deletion time plus `JWT_CLOCK_SKEW_SECONDS` it
+  is refused. The refusal lasts until the same uid signs in again (possible only while the Firebase user still exists,
+  as a new sign-up gets a new uid): that later sign-in starts a new account, and from then on the old sessions' tokens
+  too map to that new account, as they belong to the same Firebase user. `DELETE /api/v1/me` itself answers a refused
+  token with 204, so a retried deletion succeeds.
 - **The 404 rule:** a row the caller may not see answers 404 `NOT_FOUND`, exactly like a row that does not exist. The
   server never says 403, so ids cannot be probed.
   <!-- cmpose:sharing -->
@@ -137,6 +147,11 @@ Copy the shape of `files/` (repository, routes, migration, tests) and go through
 The checklist covers authorization on every route, the owner filter in every query, validation at the boundary,
 deletion with the account, rate limits, logs without personal data, and the IDOR and validation tests. Add the routes
 to `openapi/OpenApiSpec.kt`; `OpenApiTest` keeps the two in step.
+
+A project that stores files elsewhere passes its own `FileStore` as `AppDeps.fileStore`. Besides writing, reading and
+deleting, it implements `storedBefore` (the stored paths written before a time, which the orphan file sweep checks
+against the `files` rows); a store written before the sweep existed must add it, or set
+`ORPHAN_SWEEP_INTERVAL_MINUTES=0`.
 
 ## Deploy
 

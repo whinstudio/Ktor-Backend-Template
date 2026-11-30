@@ -15,11 +15,14 @@ private const val DEFAULT_MAX_UPLOAD_BYTES = 10_485_760L
 private const val DEFAULT_MAX_CONCURRENT_UPLOADS = 4
 private const val DEFAULT_MAX_CONCURRENT_DOWNLOADS = 8
 private const val DEFAULT_MAX_STORAGE_BYTES_PER_USER = 104_857_600L
+private const val DEFAULT_ORPHAN_SWEEP_INTERVAL_MINUTES = 60L
+private const val DEFAULT_ORPHAN_SWEEP_MIN_AGE_MINUTES = 60L
 // cmpose:sharing
 private const val DEFAULT_INVITE_TTL_DAYS = 7
 private const val DEFAULT_MAX_SPACES_PER_USER = 20
 private const val DEFAULT_MAX_MEMBERS_PER_SPACE = 50
 private const val DEFAULT_MAX_PENDING_INVITES_PER_SPACE = 20
+private val DEFAULT_MEMBER_EMAILS_VISIBLE_TO = MemberEmailVisibility.MEMBERS
 // /cmpose:sharing
 private const val DEFAULT_JWT_CLOCK_SKEW_SECONDS = 60L
 private const val DEFAULT_ALLOWED_SIGN_IN_PROVIDERS = "password,google.com,apple.com"
@@ -29,6 +32,23 @@ private val CORS_SCHEMES = setOf("http", "https")
 private const val DEFAULT_DB_POOL_SIZE = 5
 private const val DEFAULT_APP_VERSION = "dev"
 
+// cmpose:sharing
+/** Who sees other members' emails in a members list (`MEMBER_EMAILS_VISIBLE_TO`); each member always sees their own. */
+enum class MemberEmailVisibility(val wire: String) {
+    /** Every member of the space (the default). */
+    MEMBERS("members"),
+
+    /** The space's OWNERs only. */
+    OWNERS("owners"),
+    ;
+
+    companion object {
+        /** The visibility named [wire], or null. */
+        fun of(wire: String): MemberEmailVisibility? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+// /cmpose:sharing
 /** Every setting the server reads from the environment, typed; see [fromEnv] for names and defaults. */
 data class AppConfig(
     val port: Int,
@@ -45,6 +65,9 @@ data class AppConfig(
     val maxUploadBytes: Long,
     val maxConcurrentUploads: Int,
     val maxConcurrentDownloads: Int,
+    // The orphan file sweep: how often it runs (0 turns it off) and how old a file must be before it may be removed.
+    val orphanSweepIntervalMinutes: Long,
+    val orphanSweepMinAgeMinutes: Long,
     val minClientVersion: String?,
     // Quotas: 0 turns one off.
     val maxStorageBytesPerUser: Long,
@@ -53,6 +76,7 @@ data class AppConfig(
     val maxSpacesPerUser: Int,
     val maxMembersPerSpace: Int,
     val maxPendingInvitesPerSpace: Int,
+    val memberEmailsVisibleTo: MemberEmailVisibility,
     // /cmpose:sharing
     val publicBaseUrl: String?,
     val jwtClockSkewSeconds: Long,
@@ -68,11 +92,13 @@ data class AppConfig(
             "trustedProxies=$trustedProxies, rateLimitPerMinute=$rateLimitPerMinute, " +
             "rateLimitSensitivePerMinute=$rateLimitSensitivePerMinute, maxJsonBytes=$maxJsonBytes, " +
             "maxUploadBytes=$maxUploadBytes, maxConcurrentUploads=$maxConcurrentUploads, " +
-            "maxConcurrentDownloads=$maxConcurrentDownloads, " +
+            "maxConcurrentDownloads=$maxConcurrentDownloads, orphanSweepIntervalMinutes=$orphanSweepIntervalMinutes, " +
+            "orphanSweepMinAgeMinutes=$orphanSweepMinAgeMinutes, " +
             "minClientVersion=$minClientVersion, maxStorageBytesPerUser=$maxStorageBytesPerUser, " +
             // cmpose:sharing
             "inviteTtlDays=$inviteTtlDays, maxSpacesPerUser=$maxSpacesPerUser, " +
             "maxMembersPerSpace=$maxMembersPerSpace, maxPendingInvitesPerSpace=$maxPendingInvitesPerSpace, " +
+            "memberEmailsVisibleTo=${memberEmailsVisibleTo.wire}, " +
             // /cmpose:sharing
             "publicBaseUrl=$publicBaseUrl, jwtClockSkewSeconds=$jwtClockSkewSeconds, " +
             "allowedSignInProviders=$allowedSignInProviders, dbPoolSize=$dbPoolSize, appVersion=$appVersion)"
@@ -101,6 +127,10 @@ data class AppConfig(
                     maxUploadBytes = long("MAX_UPLOAD_BYTES", DEFAULT_MAX_UPLOAD_BYTES),
                     maxConcurrentUploads = int("MAX_CONCURRENT_UPLOADS", DEFAULT_MAX_CONCURRENT_UPLOADS),
                     maxConcurrentDownloads = int("MAX_CONCURRENT_DOWNLOADS", DEFAULT_MAX_CONCURRENT_DOWNLOADS),
+                    orphanSweepIntervalMinutes =
+                    long("ORPHAN_SWEEP_INTERVAL_MINUTES", DEFAULT_ORPHAN_SWEEP_INTERVAL_MINUTES, 0L..Long.MAX_VALUE),
+                    orphanSweepMinAgeMinutes =
+                    long("ORPHAN_SWEEP_MIN_AGE_MINUTES", DEFAULT_ORPHAN_SWEEP_MIN_AGE_MINUTES),
                     minClientVersion = optional("MIN_CLIENT_VERSION") { ClientVersion.parse(it) != null },
                     maxStorageBytesPerUser =
                     long("MAX_STORAGE_BYTES_PER_USER", DEFAULT_MAX_STORAGE_BYTES_PER_USER, 0L..Long.MAX_VALUE),
@@ -110,6 +140,10 @@ data class AppConfig(
                     maxMembersPerSpace = int("MAX_MEMBERS_PER_SPACE", DEFAULT_MAX_MEMBERS_PER_SPACE, 0..Int.MAX_VALUE),
                     maxPendingInvitesPerSpace =
                     int("MAX_PENDING_INVITES_PER_SPACE", DEFAULT_MAX_PENDING_INVITES_PER_SPACE, 0..Int.MAX_VALUE),
+                    memberEmailsVisibleTo =
+                    optional("MEMBER_EMAILS_VISIBLE_TO") { MemberEmailVisibility.of(it) != null }
+                        ?.let(MemberEmailVisibility::of)
+                        ?: DEFAULT_MEMBER_EMAILS_VISIBLE_TO,
                     // /cmpose:sharing
                     publicBaseUrl = optional("PUBLIC_BASE_URL"),
                     jwtClockSkewSeconds =

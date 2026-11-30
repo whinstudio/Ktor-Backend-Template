@@ -113,6 +113,7 @@ class FirebaseTokenVerifier(
             email = jwt.getClaim("email").asString(),
             emailVerified = jwt.getClaim("email_verified").asBoolean() == true,
             name = jwt.getClaim("name").asString(),
+            authTime = jwt.getClaim("auth_time").asLong(),
         )
     }
 

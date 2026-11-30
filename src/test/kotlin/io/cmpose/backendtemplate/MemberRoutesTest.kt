@@ -1,5 +1,7 @@
 package io.cmpose.backendtemplate
 
+import io.cmpose.backendtemplate.config.AppConfig
+import io.cmpose.backendtemplate.config.MemberEmailVisibility
 import io.cmpose.backendtemplate.sharing.MemberResponse
 import io.cmpose.backendtemplate.sharing.Role
 import io.cmpose.backendtemplate.sharing.RoleChange
@@ -32,8 +34,11 @@ class MemberRoutesTest {
     private val bob = TestKeys.token(sub = "bob")
     private val carol = TestKeys.token(sub = "carol")
 
-    private fun withApp(block: suspend ApplicationTestBuilder.(HttpClient) -> Unit) = testApplication {
-        application { module(authDeps()) }
+    private fun withApp(
+        config: AppConfig = testConfig(),
+        block: suspend ApplicationTestBuilder.(HttpClient) -> Unit,
+    ) = testApplication {
+        application { module(authDeps(config = config)) }
         block(jsonClient())
     }
 
@@ -143,5 +148,45 @@ class MemberRoutesTest {
 
         client.me(TestKeys.token(sub = "bob", email = "bob@example.com"))
         assertEquals("bob@example.com", client.members(alice, space.id).single { it.userId == bobId }.email)
+    }
+
+    private suspend fun HttpClient.emails(token: String, spaceId: String): Map<String, String?> =
+        members(token, spaceId).associate { it.userId to it.email }
+
+    @Test
+    fun ownersOnlyVisibilityHidesOtherMembersEmailsFromNonOwners() =
+        withApp(testConfig().copy(memberEmailsVisibleTo = MemberEmailVisibility.OWNERS)) { client ->
+            val bobWithEmail = TestKeys.token(sub = "bob", email = "bob@example.com")
+            val carolWithEmail = TestKeys.token(sub = "carol", email = "carol@example.com")
+            val space = client.sharedSpace(alice, "Trip", bobWithEmail to Role.VIEWER, carolWithEmail to Role.EDITOR)
+            val (aliceId, bobId, carolId) = listOf(alice, bob, carol).map { client.userId(it) }
+
+            // The OWNER sees every email; the others only their own.
+            assertEquals(
+                mapOf(aliceId to "alice@example.com", bobId to "bob@example.com", carolId to "carol@example.com"),
+                client.emails(alice, space.id),
+            )
+            assertEquals(mapOf(aliceId to null, bobId to "bob@example.com", carolId to null), client.emails(bob, space.id))
+            assertEquals(mapOf(aliceId to null, bobId to null, carolId to "carol@example.com"), client.emails(carol, space.id))
+            // Names, roles, ids and the order stay the same for everyone.
+            assertEquals(
+                client.members(alice, space.id).map { it.copy(email = null) },
+                client.members(bob, space.id).map { it.copy(email = null) },
+            )
+
+            // An EDITOR still sees no other email: only the OWNER role does.
+            assertEquals(HttpStatusCode.NoContent, client.setRole(alice, space.id, bobId, Role.EDITOR).status)
+            assertEquals(mapOf(aliceId to null, bobId to "bob@example.com", carolId to null), client.emails(bob, space.id))
+        }
+
+    @Test
+    fun everyMemberSeesTheEmailsByDefault() = withApp { client ->
+        val bobWithEmail = TestKeys.token(sub = "bob", email = "bob@example.com")
+        val space = client.sharedSpace(alice, "Trip", bobWithEmail to Role.VIEWER, carol to Role.EDITOR)
+        val (aliceId, bobId, carolId) = listOf(alice, bob, carol).map { client.userId(it) }
+        assertEquals(
+            mapOf(aliceId to "alice@example.com", bobId to "bob@example.com", carolId to null),
+            client.emails(carol, space.id),
+        )
     }
 }

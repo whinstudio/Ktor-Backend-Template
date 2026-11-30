@@ -104,7 +104,8 @@ class LogRedactionTest {
         assertEquals(HttpStatusCode.InternalServerError, status)
         assertFalse(body.contains(subject) || body.contains(email) || body.contains("INSERT"), body)
         val logs = events.map { it.fullText() }
-        assertTrue(logs.any { it.startsWith("Unhandled error") && it.contains("SQLState 23514") }, logs.joinToString("\n"))
+        val error = logs.single { it.startsWith("Unhandled error") }
+        assertTrue(error.contains("SQLState 23514") && error.contains("\n\tat "), error)
         assertNotLogged(logs, subject, email, "INSERT", "user_identities", "Failing row")
     }
 
