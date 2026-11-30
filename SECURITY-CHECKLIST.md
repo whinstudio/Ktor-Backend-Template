@@ -42,7 +42,11 @@ The sample feature (`feature/sample`, `V3__sample.sql` and its tests) follows ev
 ## Data lifecycle
 
 1. A new table points at its owner with `REFERENCES users(id) ON DELETE CASCADE`, so account deletion
-   (`DELETE /api/v1/me`) removes its rows. A file the rows need goes through the `files` table, so it leaves the disk.
+   (`DELETE /api/v1/me`) removes its rows. A file the rows need goes through the `files` table, so it leaves the disk
+   (and a file whose row is gone but which stayed on disk is removed by the orphan sweep).
+1. Account deletion keeps nothing of the user but `deleted_identities`: a SHA-256 hash of each sign-in id and the
+   deletion time, so that the deleted session's tokens get 401 `ACCOUNT_DELETED` instead of a new, empty account. Add
+   nothing to it.
 <!-- cmpose:sharing -->
 1. With sharing, the table points at `spaces(id) ON DELETE CASCADE` instead: deleting the space, or its owner's
    account, removes the rows.
@@ -58,6 +62,9 @@ The sample feature (`feature/sample`, `V3__sample.sql` and its tests) follows ev
    (`DELETE /api/v1/spaces/{id}/invites/{inviteId}`). The list never shows a token or its hash; the token is shown
    once, when the invite is created. The revoke's log line names no invite, space or token. The revoke runs under
    `rateLimit(SENSITIVE_LIMIT)`; the list is a read, like the members list, and only the global limit counts it.
+1. The members list shows each member's verified email to every member, or with `MEMBER_EMAILS_VISIBLE_TO=owners` to
+   the space's owners only (each member always sees their own: `withEmailsFor`). A new response that shows another
+   member's email follows the same setting.
 <!-- /cmpose:sharing -->
 1. Schema changes are new Flyway migrations (`V<n>__<name>.sql`); never edit one that has run anywhere.
 1. Responses are DTOs built for the client. Never serialize table rows or internal objects, and never return another
@@ -68,7 +75,9 @@ The sample feature (`feature/sample`, `V3__sample.sql` and its tests) follows ev
 ## Errors and logs
 
 1. Fail with `notFound()`, `badRequest(...)` or an `ApiException`. Never put exception messages, SQL or stack traces in
-   a response: an unexpected error is a 500 `INTERNAL` carrying only the request id.
+   a response: an unexpected error is a 500 `INTERNAL` carrying only the request id. Its log line names the exception
+   classes and their stack frames, never their messages (`stackFrames`); an `ErrorReporter` (Sentry, OpenTelemetry)
+   gets the whole exception and scrubs the messages before sending anything.
 1. Never log tokens, passwords, emails, request bodies or other personal data. The request log already has the request
    id and the user id.
 1. Secrets come from the environment through `AppConfig`, never from code or the repository.

@@ -131,6 +131,15 @@ class FileRepository(private val db: Database, private val maxStorageBytesPerUse
             .map { it[StoredFiles.path] }
     }
 
+    /** Which of [paths] a file row points at (the orphan sweep); `files_path` indexes the column. */
+    fun referenced(paths: Collection<String>): Set<String> {
+        if (paths.isEmpty()) return emptySet()
+        return transaction(db) {
+            StoredFiles.select(StoredFiles.path).where { StoredFiles.path inList paths }
+                .mapTo(HashSet()) { it[StoredFiles.path] }
+        }
+    }
+
     // cmpose:sharing-off: private fun row(id: UUID, owner: UserId) =
     private fun row(id: UUID) =
         // cmpose:sharing-off: AndOp(listOf(StoredFiles.id eq id, StoredFiles.ownerId eq owner.value))

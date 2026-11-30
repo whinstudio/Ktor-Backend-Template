@@ -4,6 +4,7 @@ import com.auth0.jwk.Jwk
 import com.auth0.jwk.JwkProvider
 import com.auth0.jwk.SigningKeyNotFoundException
 import io.cmpose.backendtemplate.config.AppConfig
+import io.cmpose.backendtemplate.config.MemberEmailVisibility
 import org.jetbrains.exposed.sql.Database
 
 /** A config with every value set, for tests that build the application without the environment. */
@@ -22,6 +23,9 @@ fun testConfig(appVersion: String = "test-1") = AppConfig(
     maxUploadBytes = 10_485_760L,
     maxConcurrentUploads = 4,
     maxConcurrentDownloads = 8,
+    // The orphan file sweep stays off; OrphanSweeperTest runs it directly.
+    orphanSweepIntervalMinutes = 0L,
+    orphanSweepMinAgeMinutes = 60L,
     minClientVersion = null,
     // Quotas off (0); a quota test turns its own on with copy(...).
     maxStorageBytesPerUser = 0L,
@@ -30,6 +34,7 @@ fun testConfig(appVersion: String = "test-1") = AppConfig(
     maxSpacesPerUser = 0,
     maxMembersPerSpace = 0,
     maxPendingInvitesPerSpace = 0,
+    memberEmailsVisibleTo = MemberEmailVisibility.MEMBERS,
     // /cmpose:sharing
     publicBaseUrl = null,
     jwtClockSkewSeconds = 60L,

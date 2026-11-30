@@ -38,7 +38,8 @@ object TestKeys {
      * A Firebase-shaped ID token. [iss] defaults to this project's securetoken issuer; [alg] is `RS256` (signed with
      * [signWith]), `none` (unsigned) or `HS256` (an HMAC secret, the classic key-confusion attempt). An [email] comes
      * with `email_verified` set to [emailVerified]. A non-null [signInProvider] is written as the `firebase` claim's
-     * `sign_in_provider`; null leaves the `firebase` claim out.
+     * `sign_in_provider`; null leaves the `firebase` claim out. [authTime] is the `auth_time` claim (epoch seconds), by
+     * default the token's issue time.
      */
     fun token(
         sub: String = "u1",
@@ -51,6 +52,7 @@ object TestKeys {
         emailVerified: Boolean = true,
         signWith: PrivateKey = keyPair.private,
         signInProvider: String? = "password",
+        authTime: Long? = null,
     ): String {
         val now = System.currentTimeMillis()
         val algorithm = when (alg) {
@@ -65,7 +67,7 @@ object TestKeys {
             .withAudience(aud)
             .withSubject(sub)
             .withIssuedAt(Date(now - 1_000))
-            .withClaim("auth_time", (now - 1_000) / 1_000)
+            .withClaim("auth_time", authTime ?: ((now - 1_000) / 1_000))
             .withExpiresAt(Date(now + expiresInSec * 1_000))
             .apply { if (email != null) withClaim("email", email).withClaim("email_verified", emailVerified) }
             .apply { if (signInProvider != null) withClaim("firebase", mapOf("sign_in_provider" to signInProvider)) }

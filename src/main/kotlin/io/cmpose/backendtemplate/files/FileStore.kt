@@ -1,9 +1,11 @@
 package io.cmpose.backendtemplate.files
 
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 
 /** Where uploaded bytes live. A stored path is what [write] returned; the database keeps it, never a client's name. */
@@ -24,6 +26,9 @@ interface FileStore {
      * @throws IllegalArgumentException when [path] is not a path [write] could have returned
      */
     fun delete(path: String)
+
+    /** Every path [write] returned whose file was last written before [cutoffMillis] (epoch ms); the orphan sweep. */
+    fun storedBefore(cutoffMillis: Long): List<String>
 }
 
 // A random UUID (SecureRandom), so a name reveals nothing and cannot be guessed.
@@ -51,6 +56,23 @@ class LocalDiskFileStore(root: Path) : FileStore {
 
     override fun delete(path: String) {
         Files.deleteIfExists(resolve(path))
+    }
+
+    // Only regular files under a stored name: anything else in the folder was not written here and is left alone.
+    override fun storedBefore(cutoffMillis: Long): List<String> {
+        if (!Files.isDirectory(root)) return emptyList()
+        return Files.newDirectoryStream(root).use { entries ->
+            entries.map { it.fileName.toString() }
+                .filter { STORED_NAME.matches(it) && isRegularFileWrittenBefore(root.resolve(it), cutoffMillis) }
+        }
+    }
+
+    // False as well when the file is gone (deleted since it was listed).
+    private fun isRegularFileWrittenBefore(file: Path, cutoffMillis: Long): Boolean = try {
+        val attributes = Files.readAttributes(file, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        attributes.isRegularFile && attributes.lastModifiedTime().toMillis() < cutoffMillis
+    } catch (_: NoSuchFileException) {
+        false
     }
 
     private fun resolve(path: String): Path {

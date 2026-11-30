@@ -4,6 +4,7 @@ package io.cmpose.backendtemplate.auth
 
 import io.cmpose.backendtemplate.plugins.ApiException
 import io.cmpose.backendtemplate.plugins.UserIdKey
+import io.cmpose.backendtemplate.users.AccountDeletedException
 import io.cmpose.backendtemplate.users.UserId
 import io.cmpose.backendtemplate.users.UserRepository
 import io.ktor.http.HttpHeaders
@@ -14,7 +15,6 @@ import io.ktor.http.parsing.ParseException
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.util.AttributeKey
-import java.security.MessageDigest
 
 /** What [requireUser] needs: the token check and the user mapping. */
 class UserAuth(val verifier: TokenVerifier, val users: UserRepository)
@@ -36,13 +36,27 @@ fun Application.installUserAuth(auth: UserAuth) {
     attributes.put(UserAuthKey, auth)
 }
 
+/** The error code of a token whose account was deleted (see [requireUser]). */
+const val ACCOUNT_DELETED = "ACCOUNT_DELETED"
+
 /**
  * The caller's [UserId]. A missing, malformed or invalid bearer token is a 401 `UNAUTHORIZED`; signing keys that
- * cannot be fetched are a 503 `AUTH_UNAVAILABLE`. The first valid token of a subject creates its user. Every protected
- * route calls this first; the token is checked once per request, however often this (or [identityKeyOrNull]) is
- * called, and the user is resolved once.
+ * cannot be fetched are a 503 `AUTH_UNAVAILABLE`. The first valid token of a subject creates its user, except a token
+ * of an account deleted with `DELETE /api/v1/me` from a sign-in before the deletion: that is a 401 `ACCOUNT_DELETED`
+ * (see `UserRepository.resolveOrCreate` for the rule). Every protected route calls this first; the token is checked
+ * once per request, however often this (or [identityKeyOrNull]) is called, and the user is resolved once.
  */
-suspend fun ApplicationCall.requireUser(): UserId {
+suspend fun ApplicationCall.requireUser(): UserId = requireUserUnlessDeleted() ?: run {
+    rejectToken("account deleted")
+    response.headers.append(HttpHeaders.WWWAuthenticate, "Bearer")
+    throw ApiException(HttpStatusCode.Unauthorized, ACCOUNT_DELETED, "This account was deleted")
+}
+
+/**
+ * Like [requireUser], but null where [requireUser] answers 401 `ACCOUNT_DELETED`: for a route that has nothing left to
+ * do for a deleted account (deleting it again).
+ */
+suspend fun ApplicationCall.requireUserUnlessDeleted(): UserId? {
     attributes.getOrNull(ResolvedUserKey)?.let { return it }
     val identity = when (val outcome = authOutcome()) {
         is AuthOutcome.Verified -> outcome.identity
@@ -58,22 +72,25 @@ suspend fun ApplicationCall.requireUser(): UserId {
             throw ApiException(HttpStatusCode.Unauthorized, "UNAUTHORIZED", "Unauthorized")
         }
     }
-    val user = application.attributes[UserAuthKey].users.resolveOrCreate(identity)
+    val user = try {
+        application.attributes[UserAuthKey].users.resolveOrCreate(identity)
+    } catch (_: AccountDeletedException) {
+        return null
+    }
     attributes.put(ResolvedUserKey, user)
     attributes.put(UserIdKey, user.toString())
     return user
 }
 
 /**
- * A stable key for the caller when the request carries a valid token, else null (never a 401 or 503): a SHA-256 of
- * `provider:subject`, so the subject itself never appears in a key. Touches no database; the rate limiter keys on it.
- * Null as well when the application has no user auth installed (no database).
+ * A stable key for the caller when the request carries a valid token, else null (never a 401 or 503): the
+ * [identityHash] of its provider and subject, so the subject itself never appears in a key. Touches no database; the
+ * rate limiter keys on it. Null as well when the application has no user auth installed (no database).
  */
 suspend fun ApplicationCall.identityKeyOrNull(): String? {
     if (!application.attributes.contains(UserAuthKey)) return null
     val identity = (authOutcome() as? AuthOutcome.Verified)?.identity ?: return null
-    val digest = MessageDigest.getInstance("SHA-256").digest("${identity.provider}:${identity.subject}".toByteArray())
-    return digest.joinToString("") { "%02x".format(it) }
+    return identityHash(identity.provider, identity.subject)
 }
 
 private suspend fun ApplicationCall.authOutcome(): AuthOutcome {

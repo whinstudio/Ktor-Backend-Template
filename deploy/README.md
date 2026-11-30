@@ -124,19 +124,39 @@ means restoring that dump.
 ## Privacy notes
 
 - Account deletion (`DELETE /api/v1/me`) removes the user, their sign-in mappings, their records and their files, for
-  good; nothing is kept for later.
+  good. Only a record that the account was deleted is kept (table `deleted_identities`): a SHA-256 hash of each
+  sign-in id (provider and Firebase uid) and the deletion time, no user id, email or name. It stops a token of the
+  deleted session from creating a new, empty account (401 `ACCOUNT_DELETED`); a later sign-in removes it. Say so in the
+  app's privacy policy.
 <!-- cmpose:sharing -->
 - Records and files a user added to someone else's space stay in that space after the user deletes their account:
   they belong to the space. Who added them is erased (the uploader becomes empty), so nothing left points at the
   deleted person. Say so in the app's privacy policy.
 <!-- /cmpose:sharing -->
 - Only an email the sign-in provider marks as verified is stored and shown; an unverified one is never kept.
+<!-- cmpose:sharing -->
+- By default every member of a space sees the other members' verified emails in its members list.
+  `MEMBER_EMAILS_VISIBLE_TO=owners` shows them to the space's owners only (the others get `null`; each member still
+  sees their own). Say in the app's privacy policy who sees a member's email.
+<!-- /cmpose:sharing -->
+- An unexpected error (500) is logged with its exception classes and stack frames, never their messages, which may
+  quote personal data. An `ErrorReporter` passed in `AppDeps` (Sentry, OpenTelemetry) gets the whole exception: it
+  must scrub the messages before sending them anywhere, and the privacy policy must name that service.
 
 ## Quotas
 
 - A write that would pass a quota is refused with `409 QUOTA_EXCEEDED`, whose body names the quota (`quota`); the
   limit itself is not sent. `0` turns a quota off. Lowering one deletes nothing: only new writes are refused.
 - `MAX_STORAGE_BYTES_PER_USER` (default 104857600, 100 MB) caps the total size of a user's files (`quota`: `storage`).
+
+## Orphan files
+
+A file whose row is gone but which is still on disk (a delete that failed after the rows went, a crash between
+writing an upload and adding its row) is removed by the orphan sweep: every `ORPHAN_SWEEP_INTERVAL_MINUTES` (default
+60, the first one an interval after the start; `0` turns it off) it removes the stored files that no row points at
+and that were written at least `ORPHAN_SWEEP_MIN_AGE_MINUTES` ago (default 60; an upload adds its row right after
+writing its file, so a younger file may be one in progress). It logs counts only. Files in `FILES_DIR` that the server
+did not name (anything but its random names) and folders are left alone.
 
 <!-- cmpose:sharing -->
 ## Sharing
@@ -146,4 +166,8 @@ means restoring that dump.
   (default 20) caps the spaces a user owns besides the personal one (`spaces`), `MAX_MEMBERS_PER_SPACE` (default 50)
   the members of a space, owner included, checked when an invite is accepted (`members`), and
   `MAX_PENDING_INVITES_PER_SPACE` (default 20) the valid invites of a space (`invites`).
+- `MEMBER_EMAILS_VISIBLE_TO` (default `members`) is who sees other members' emails in a members list: `members` (every
+  member) or `owners` (the space's owners; the others get `null` in place of other members' emails). Each member
+  always sees their own. A server-wide setting rather than one per space: who sees an email is a privacy policy
+  statement, made once for the app.
 <!-- /cmpose:sharing -->

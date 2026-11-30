@@ -54,6 +54,7 @@ fun main() {
         exitProcess(1)
     }
     embeddedServer(Netty, port = config.port) {
+        // To send unexpected errors to Sentry or OpenTelemetry as well, pass an `errorReporter` (see ErrorReporter).
         module(AppDeps(config, googleJwkProvider(), db, jwkKeyIds = googleKeyIds()))
     }.start(wait = true)
 }

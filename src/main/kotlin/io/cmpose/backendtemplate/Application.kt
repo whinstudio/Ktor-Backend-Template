@@ -13,9 +13,12 @@ import io.cmpose.backendtemplate.feature.sample.itemRoutes
 import io.cmpose.backendtemplate.files.FileRepository
 import io.cmpose.backendtemplate.files.FileStore
 import io.cmpose.backendtemplate.files.LocalDiskFileStore
+import io.cmpose.backendtemplate.files.OrphanSweeper
 import io.cmpose.backendtemplate.files.fileRoutes
+import io.cmpose.backendtemplate.files.launchOrphanSweeps
 import io.cmpose.backendtemplate.health.healthRoutes
 import io.cmpose.backendtemplate.openapi.openApiRoutes
+import io.cmpose.backendtemplate.plugins.ErrorReporter
 import io.cmpose.backendtemplate.plugins.installClientVersion
 import io.cmpose.backendtemplate.plugins.installErrors
 import io.cmpose.backendtemplate.plugins.installObservability
@@ -36,11 +39,13 @@ import io.ktor.server.routing.routing
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.Database
 import java.nio.file.Path
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * What the application needs from outside: settings, Google's signing keys, the database (absent in some tests),
- * where uploaded files go (by default the local disk at `FILES_DIR`) and Google's published kids (see
- * [FirebaseTokenVerifier]; null in tests, which then look up one kid at a time).
+ * where uploaded files go (by default the local disk at `FILES_DIR`), Google's published kids (see
+ * [FirebaseTokenVerifier]; null in tests, which then look up one kid at a time) and where unexpected errors go
+ * besides the log (none by default; see [ErrorReporter]).
  */
 class AppDeps(
     val config: AppConfig,
@@ -48,6 +53,7 @@ class AppDeps(
     val db: Database?,
     val fileStore: FileStore = LocalDiskFileStore(Path.of(config.filesDir)),
     val jwkKeyIds: PublishedKeyIds? = null,
+    val errorReporter: ErrorReporter? = null,
 )
 
 fun Application.module(deps: AppDeps) {
@@ -61,16 +67,21 @@ fun Application.module(deps: AppDeps) {
     }
     val config = deps.config
     installObservability(config)
-    installErrors()
+    installErrors(deps.errorReporter)
     installSecurity(config)
     installClientVersion(config)
     // cmpose:sharing
     val spaces = deps.db?.let { SpaceRepository(it, config.maxSpacesPerUser, config.maxMembersPerSpace) }
     val invites = deps.db?.let { InviteRepository(it, config.inviteTtlDays, config.maxPendingInvitesPerSpace) }
     // /cmpose:sharing
-    // cmpose:sharing-off: val users = deps.db?.let(::UserRepository)
-    val users = deps.db?.let { db -> UserRepository(db, onCreated = { SpaceRepository(db).personalSpace(it) }) }
+    val skew = config.jwtClockSkewSeconds
+    // cmpose:sharing-off: val users = deps.db?.let { UserRepository(it, skew) }
+    val users = deps.db?.let { db -> UserRepository(db, skew, onCreated = { SpaceRepository(db).personalSpace(it) }) }
     val files = deps.db?.let { FileRepository(it, config.maxStorageBytesPerUser) }
+    if (files != null && config.orphanSweepIntervalMinutes > 0) {
+        val sweeper = OrphanSweeper(deps.fileStore, files, config.orphanSweepMinAgeMinutes.minutes.inWholeMilliseconds)
+        launchOrphanSweeps(config.orphanSweepIntervalMinutes.minutes) { sweeper.sweep() }
+    }
     // cmpose:sample
     val items = deps.db?.let(::ItemRepository)
     // /cmpose:sample
@@ -110,7 +121,7 @@ fun Application.module(deps: AppDeps) {
             // /cmpose:sample
             // cmpose:sharing
             spaceRoutes(spaces, deps.fileStore)
-            memberRoutes(spaces)
+            memberRoutes(spaces, config.memberEmailsVisibleTo)
             invites?.let { inviteRoutes(spaces, it) }
             // /cmpose:sharing
         }

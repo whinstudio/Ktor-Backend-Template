@@ -2,6 +2,7 @@ package io.cmpose.backendtemplate
 
 import io.cmpose.backendtemplate.config.AppConfig
 import io.cmpose.backendtemplate.config.ConfigException
+import io.cmpose.backendtemplate.config.MemberEmailVisibility
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -91,6 +92,35 @@ class AppConfigTest {
             assertEquals(quotaVars, error.invalid, "value $value")
         }
     }
+
+    @Test
+    fun orphanSweepDefaultsAndOffSwitch() {
+        val defaults = AppConfig.fromEnv(required)
+        assertEquals(60L, defaults.orphanSweepIntervalMinutes)
+        assertEquals(60L, defaults.orphanSweepMinAgeMinutes)
+        val off = AppConfig.fromEnv(required + ("ORPHAN_SWEEP_INTERVAL_MINUTES" to "0"))
+        assertEquals(0L, off.orphanSweepIntervalMinutes)
+    }
+
+    @Test
+    fun badOrphanSweepIntervalIsReportedByName() = assertReportedByName("ORPHAN_SWEEP_INTERVAL_MINUTES", "-1", "hourly")
+
+    // A minimum age of 0 could remove an upload whose row is still on its way.
+    @Test
+    fun badOrphanSweepMinAgeIsReportedByName() = assertReportedByName("ORPHAN_SWEEP_MIN_AGE_MINUTES", "0", "-5", "old")
+
+    // cmpose:sharing
+    @Test
+    fun memberEmailVisibility() {
+        assertEquals(MemberEmailVisibility.MEMBERS, AppConfig.fromEnv(required).memberEmailsVisibleTo)
+        val owners = AppConfig.fromEnv(required + ("MEMBER_EMAILS_VISIBLE_TO" to "owners"))
+        assertEquals(MemberEmailVisibility.OWNERS, owners.memberEmailsVisibleTo)
+    }
+
+    @Test
+    fun badMemberEmailVisibilityIsReportedByName() =
+        assertReportedByName("MEMBER_EMAILS_VISIBLE_TO", "everyone", "OWNERS", "owner")
+    // /cmpose:sharing
 
     @Test
     fun toStringHidesPassword() {
