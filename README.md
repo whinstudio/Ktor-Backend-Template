@@ -142,16 +142,16 @@ Start a plain record type from the sample feature: `feature/sample` (table, repo
 grow), `GET /api/v1/items/recent` answers its newest 20 in one array (for a small list with a fixed bound). For any
 other feature:
 <!-- /cmpose:sample -->
-A project that stores files elsewhere passes its own `FileStore` as `AppDeps.fileStore`. Besides writing, reading and
-deleting, it implements `storedBefore` (the stored paths written before a time, which the orphan file sweep checks
-against the `files` rows); a store written before the sweep existed must add it, or set
-`ORPHAN_SWEEP_INTERVAL_MINUTES=0`.
-
 Copy the shape of `files/` (repository, routes, migration, tests) and go through
 [SECURITY-CHECKLIST.md](SECURITY-CHECKLIST.md).
 The checklist covers authorization on every route, the owner filter in every query, validation at the boundary,
 deletion with the account, rate limits, logs without personal data, and the IDOR and validation tests. Add the routes
 to `openapi/OpenApiSpec.kt`; `OpenApiTest` keeps the two in step.
+
+A project that stores files elsewhere passes its own `FileStore` as `AppDeps.fileStore`. Besides writing, reading and
+deleting, it implements `storedBefore` (the stored paths written before a time, which the orphan file sweep checks
+against the `files` rows); a store written before the sweep existed must add it, or set
+`ORPHAN_SWEEP_INTERVAL_MINUTES=0`.
 
 ## Deploy
 
