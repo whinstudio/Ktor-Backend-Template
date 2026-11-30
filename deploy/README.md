@@ -158,6 +158,13 @@ and that were written at least `ORPHAN_SWEEP_MIN_AGE_MINUTES` ago (default 60; a
 writing its file, so a younger file may be one in progress). It logs counts only. Files in `FILES_DIR` that the server
 did not name (anything but its random names) and folders are left alone.
 
+The sweep trusts the database: a file without a row there is removed. So `FILES_DIR` (the files volume) must belong
+to this app's database alone, never shared with another app or another database. Set
+`ORPHAN_SWEEP_INTERVAL_MINUTES=0` before restoring a dump or pointing the app at another database, and set it back
+once the rows are in place. As a guard against such a mistake, a sweep removes nothing and logs a warning
+(`Orphan file sweep skipped: …; is FILES_DIR this database's?`) when the `files` table has no rows at all, or when more
+than 100 of the files it checked, and more than half of them, have no row. Real orphans are a few failed deletions.
+
 <!-- cmpose:sharing -->
 ## Sharing
 

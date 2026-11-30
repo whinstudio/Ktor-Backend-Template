@@ -38,6 +38,45 @@ class StackFramesTest {
     }
 
     @Test
+    fun suppressedExceptionsAreWrittenWithoutMessages() {
+        val suppressed = java.io.IOException("close failed for /data/alice@example.com")
+            .withFrames(frame("close", 5), frame("main", 1))
+        val error = IllegalStateException("token=s3cr3t").withFrames(frame("run", 4), frame("main", 1))
+        error.addSuppressed(suppressed)
+
+        val trace = stackFrames(error)
+
+        assertEquals(
+            listOf(
+                "java.lang.IllegalStateException",
+                "\tat io.example.Service.run(Service.kt:4)",
+                "\tat io.example.Service.main(Service.kt:1)",
+                "\tSuppressed: java.io.IOException",
+                "\t\tat io.example.Service.close(Service.kt:5)",
+                "\t\t... 1 more",
+            ),
+            trace.lines(),
+        )
+        listOf("alice", "s3cr3t", "close failed").forEach { assertFalse(it in trace, "the trace leaks [$it]: $trace") }
+    }
+
+    @Test
+    fun aCyclicCauseIsWrittenOnce() {
+        val first = RuntimeException("a").withFrames(frame("one"))
+        val second = IllegalStateException("b", first).withFrames(frame("two"))
+        first.initCause(second)
+        assertEquals(
+            listOf(
+                "java.lang.RuntimeException",
+                "\tat io.example.Service.one(Service.kt:10)",
+                "Caused by: java.lang.IllegalStateException",
+                "\tat io.example.Service.two(Service.kt:10)",
+            ),
+            stackFrames(first).lines(),
+        )
+    }
+
+    @Test
     fun longTracesAreCut() {
         val error = RuntimeException("x").withFrames(*Array(100) { frame("step$it", it) })
         val lines = stackFrames(error).lines()

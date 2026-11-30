@@ -140,6 +140,9 @@ class FileRepository(private val db: Database, private val maxStorageBytesPerUse
         }
     }
 
+    /** True when the `files` table has any row (the orphan sweep's check that this is the files' own database). */
+    fun hasRows(): Boolean = transaction(db) { !StoredFiles.selectAll().limit(1).empty() }
+
     // cmpose:sharing-off: private fun row(id: UUID, owner: UserId) =
     private fun row(id: UUID) =
         // cmpose:sharing-off: AndOp(listOf(StoredFiles.id eq id, StoredFiles.ownerId eq owner.value))

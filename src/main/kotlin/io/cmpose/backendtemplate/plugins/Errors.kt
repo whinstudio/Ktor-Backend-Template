@@ -20,6 +20,8 @@ import io.ktor.server.response.respond
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import java.sql.SQLException
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /** One invalid input field of a validation error. */
 @Serializable
@@ -79,23 +81,34 @@ private fun Throwable.causes() = generateSequence(this) { it.cause }.take(MAX_CA
 private const val MAX_FRAMES = 60
 
 /**
- * [e]'s stack trace without its messages, in the JVM's layout: each exception along the cause chain by class name (and
- * SQLState), then its frames (at most [MAX_FRAMES]; a cause's frames shared with the exception it caused are counted,
- * not repeated). Class, method and file names and line numbers come from the code, never from data, so they are safe
- * to log; the messages are not (see [describe]).
+ * [e]'s stack trace without its messages, in the JVM's layout: [e], its suppressed exceptions (`Suppressed:`,
+ * indented) and its causes (`Caused by:`), each by class name (and SQLState), then its frames (at most [MAX_FRAMES];
+ * frames shared with the enclosing exception are counted, not repeated). At most [MAX_CAUSES] exceptions in all.
+ * Class, method and file names and line numbers come from the code, never from data, so they are safe to log; the
+ * messages are not (see [describe]).
  */
 internal fun stackFrames(e: Throwable): String = buildString {
-    var enclosing = emptyArray<StackTraceElement>()
-    e.causes().forEachIndexed { index, cause ->
-        if (index > 0) append("\nCaused by: ")
-        append(cause::class.java.name)
-        (cause as? SQLException)?.sqlState?.let { append(" (SQLState ").append(it).append(')') }
-        val frames = cause.stackTrace
-        val shown = (frames.size - commonTail(frames, enclosing)).coerceAtMost(MAX_FRAMES)
-        frames.take(shown).forEach { append("\n\tat ").append(it.redacted()) }
-        if (frames.size > shown) append("\n\t... ").append(frames.size - shown).append(" more")
-        enclosing = frames
-    }
+    appendTrace(e, emptyArray(), caption = "", indent = "", Collections.newSetFromMap(IdentityHashMap()))
+}
+
+private fun StringBuilder.appendTrace(
+    e: Throwable,
+    enclosing: Array<StackTraceElement>,
+    caption: String,
+    indent: String,
+    written: MutableSet<Throwable>,
+) {
+    // A cycle in the chain is written once.
+    if (written.size >= MAX_CAUSES || !written.add(e)) return
+    if (isNotEmpty()) append('\n')
+    append(indent).append(caption).append(e::class.java.name)
+    (e as? SQLException)?.sqlState?.let { append(" (SQLState ").append(it).append(')') }
+    val frames = e.stackTrace
+    val shown = (frames.size - commonTail(frames, enclosing)).coerceAtMost(MAX_FRAMES)
+    frames.take(shown).forEach { append('\n').append(indent).append("\tat ").append(it.redacted()) }
+    if (frames.size > shown) append('\n').append(indent).append("\t... ").append(frames.size - shown).append(" more")
+    e.suppressed.forEach { appendTrace(it, frames, "Suppressed: ", "$indent\t", written) }
+    e.cause?.let { appendTrace(it, frames, "Caused by: ", indent, written) }
 }
 
 // How many frames at the end of [frames] equal the end of [enclosing]: the calls they share.
@@ -140,8 +153,8 @@ suspend fun ApplicationCall.respondError(
 
 // The reporter's own failure is logged by class name only and does not change the answer.
 private fun ApplicationCall.report(reporter: ErrorReporter, e: Throwable) {
-    val request = FailedRequest(requestId, request.httpMethod.value, redactedPath(request.path()))
-    runCatching { reporter.report(e, request) }
+    val failed = FailedRequest(requestId, request.httpMethod.value, redactedPath(request.path()))
+    runCatching { reporter.report(e, failed) }
         .onFailure { application.log.warn("Error reporter failed: {}", describe(it)) }
 }
 

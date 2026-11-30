@@ -143,6 +143,7 @@ class AccountDeletionTest {
         val signedInAgain = TestKeys.token(sub = "alice", authTime = nowSeconds() - 1)
         val after = client.me(signedInAgain).body<Me>().id
         assertNotEquals(before, after)
+        assertEquals(listOf(0L, 0L, 0L), rowsOf(before))
         assertEquals(listOf(1L, 1L, 0L), rowsOf(after))
         assertEquals(0L, transaction(TestDb.database) { DeletedIdentities.selectAll().count() })
     }

@@ -101,9 +101,10 @@ and the tests.
 - After `DELETE /api/v1/me` a token of that Firebase user from a sign-in before the deletion is 401 `ACCOUNT_DELETED`
   on every route instead of creating a new, empty account; the app signs out. The rule is the token's `auth_time` (when
   the user signed in, kept when a token is refreshed): at or before the deletion time plus `JWT_CLOCK_SKEW_SECONDS` it
-  is refused; later, the user signed in again (possible only while the Firebase user still exists, as a new sign-up
-  gets a new uid) and a new account starts. `DELETE /api/v1/me` itself answers such a token with 204, so a retried
-  deletion succeeds.
+  is refused. The refusal lasts until the same uid signs in again (possible only while the Firebase user still exists,
+  as a new sign-up gets a new uid): that later sign-in starts a new account, and from then on the old sessions' tokens
+  too map to that new account, as they belong to the same Firebase user. `DELETE /api/v1/me` itself answers a refused
+  token with 204, so a retried deletion succeeds.
 - **The 404 rule:** a row the caller may not see answers 404 `NOT_FOUND`, exactly like a row that does not exist. The
   server never says 403, so ids cannot be probed.
   <!-- cmpose:sharing -->
@@ -141,6 +142,11 @@ Start a plain record type from the sample feature: `feature/sample` (table, repo
 grow), `GET /api/v1/items/recent` answers its newest 20 in one array (for a small list with a fixed bound). For any
 other feature:
 <!-- /cmpose:sample -->
+A project that stores files elsewhere passes its own `FileStore` as `AppDeps.fileStore`. Besides writing, reading and
+deleting, it implements `storedBefore` (the stored paths written before a time, which the orphan file sweep checks
+against the `files` rows); a store written before the sweep existed must add it, or set
+`ORPHAN_SWEEP_INTERVAL_MINUTES=0`.
+
 Copy the shape of `files/` (repository, routes, migration, tests) and go through
 [SECURITY-CHECKLIST.md](SECURITY-CHECKLIST.md).
 The checklist covers authorization on every route, the owner filter in every query, validation at the boundary,
