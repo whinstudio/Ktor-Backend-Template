@@ -94,8 +94,8 @@ data class InvitePreview(
 )
 
 /**
- * How an accept ended: the caller is in the space, or the invite was already used, has expired or was revoked. A full
- * space is not a result: it throws a 409 `QUOTA_EXCEEDED` (`members`).
+ * How an accept ended: the caller is in the space, or the invite was already used, has expired, was revoked or is to
+ * a personal space, which is not shared. A full space is not a result: it throws a 409 `QUOTA_EXCEEDED` (`members`).
  */
 sealed interface AcceptResult {
     data class Joined(val spaceId: UUID) : AcceptResult
@@ -105,6 +105,8 @@ sealed interface AcceptResult {
     data object Expired : AcceptResult
 
     data object Revoked : AcceptResult
+
+    data object Personal : AcceptResult
 }
 
 /**
@@ -216,7 +218,8 @@ class InviteRepository(
 
     /**
      * Joins [user] to the invite's space; null when [token] is unknown or malformed, [AcceptResult.Used],
-     * [AcceptResult.Revoked] or [AcceptResult.Expired] when the invite cannot be accepted any more, and a 409
+     * [AcceptResult.Revoked] or [AcceptResult.Expired] when the invite cannot be accepted any more,
+     * [AcceptResult.Personal] (the invite left as it was) when its space is a personal one, and a 409
      * `QUOTA_EXCEEDED` (`members`) when the space is full (the invite stays valid). One transaction that locks the
      * space row ([lockSpace]), then the invite row (`FOR UPDATE`): two concurrent accepts can neither both use one
      * invite nor both take the last place, nor can an accept and a [revoke] both pass.
@@ -232,6 +235,7 @@ class InviteRepository(
         lockSpace(spaceId)
         val row = Invites.selectAll().where(byToken).forUpdate().singleOrNull() ?: return@transaction null
         if (spaces.membership(spaceId, user) != null) return@transaction AcceptResult.Joined(spaceId)
+        if (spaces.isPersonal(spaceId)) return@transaction AcceptResult.Personal
         val at = now()
         when (row.state(at)) {
             InviteState.USED -> AcceptResult.Used

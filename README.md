@@ -67,7 +67,7 @@ and the tests.
   `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `CLIENT_UPGRADE_REQUIRED`, `RATE_LIMITED`, `INTERNAL`,
   `AUTH_UNAVAILABLE`, `REQUESTS_BUSY`, `UPLOADS_BUSY`, `DOWNLOADS_BUSY` (503 with `Retry-After`: more JSON bodies,
   uploads or downloads at once than `MAX_CONCURRENT_JSON_BODIES`, `MAX_CONCURRENT_UPLOADS` or
-  `MAX_CONCURRENT_DOWNLOADS`), `QUOTA_EXCEEDED` (409, with `quota` naming the limit reached: `storage`). A 500
+  `MAX_CONCURRENT_DOWNLOADS`), `QUOTA_EXCEEDED` (409, with `quota` naming the limit reached: `storage` or `files`). A 500
   carries no detail beyond the request id; its log line names the exception classes and their stack frames, never
   their messages. To send such errors to Sentry or OpenTelemetry as well, pass an `ErrorReporter`
   (`plugins/ErrorReporter.kt`) as `AppDeps.errorReporter`; it gets the whole exception and must scrub its messages.
@@ -76,6 +76,9 @@ and the tests.
   (409, already used; also on revoking a used one), `INVITE_REVOKED` (410, revoked by an owner) and `INVITE_EXPIRED`
   (410). `QUOTA_EXCEEDED`'s `quota` may also be `spaces`, `members` or `invites`.
   <!-- /cmpose:sharing -->
+  <!-- cmpose:sample -->
+  Creating an item past its quota is a `QUOTA_EXCEEDED` with `quota` `items`.
+  <!-- /cmpose:sample -->
 - Headers:
   - Every response has `X-App-Version` (`APP_VERSION`) and `X-Request-Id`: the client's own id when it sends a safe
     one (letters, digits, `-`, `_`, `.`, at most 128 characters), else a generated one. Quote it when reporting a
@@ -126,6 +129,7 @@ and the tests.
   space's invite or an id that is no UUID is 404). A revoked invite keeps previewing as `revoked`, even once it has
   expired, and stops counting against `MAX_PENDING_INVITES_PER_SPACE`. The list counts against the global rate limit
   only, as the members list does; the revoke, like creating, previewing and accepting, also against the sensitive one.
+  A personal space is not shared: creating an invite to it, or accepting one made earlier, is a 400 `BAD_REQUEST`.
 <!-- /cmpose:sharing -->
 
 ## Configuration
@@ -158,5 +162,5 @@ against the `files` rows); a store written before the sweep existed must add it,
 ## Deploy
 
 CI (`.github/workflows/ci.yml`) builds, tests and scans the code and publishes the image to GitHub's container
-registry. The dependency scan runs only when the `NVD_API_KEY` secret is set; without it CI skips that scan with a
-notice. [`deploy/README.md`](deploy/README.md) covers the server contract, the first deployment, updates and rollback.
+registry. The dependency scan (fails on CVSS >= 7) runs only when the `NVD_API_KEY` secret is set;
+without it the scan does not run and CI shows a warning saying so. [`deploy/README.md`](deploy/README.md) covers the server contract, the first deployment, updates and rollback.

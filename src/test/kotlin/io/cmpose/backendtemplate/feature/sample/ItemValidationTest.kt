@@ -2,6 +2,7 @@ package io.cmpose.backendtemplate.feature.sample
 
 import io.cmpose.backendtemplate.TestDb
 import io.cmpose.backendtemplate.TestKeys
+import io.cmpose.backendtemplate.assertNoServerError
 import io.cmpose.backendtemplate.authDeps
 import io.cmpose.backendtemplate.createItem
 import io.cmpose.backendtemplate.getItem
@@ -126,5 +127,32 @@ class ItemValidationTest {
             assertEquals(HttpStatusCode.BadRequest, client.postItemJson(alice, json).status, json)
             assertEquals(HttpStatusCode.BadRequest, client.patchItem(alice, item.id, json).status, json)
         }
+    }
+
+    @Test
+    fun controlCharactersInTitleOrNoteAre400() = assertNoServerError { client ->
+        listOf("\u0000", "\u0001", "\u001B", "\u007F", "\t", "\n", "\r").forEach { c ->
+            val title = client.postItem(alice, ItemDraft("a${c}b"))
+            assertEquals(listOf("title"), title.invalidFields(), "title ${c[0].code}")
+        }
+        listOf("\u0000", "\u0001", "\u001B", "\u007F").forEach { c ->
+            val note = client.postItem(alice, ItemDraft("ok", note = "a${c}b"))
+            assertEquals(listOf("note"), note.invalidFields(), "note ${c[0].code}")
+        }
+        val raw = client.postItemJson(alice, """{"title":"a\u0000b","note":"c\u0000d"}""")
+        assertEquals(listOf("title", "note"), raw.invalidFields())
+        val item = client.createItem(alice)
+        assertEquals(listOf("title"), client.patchItem(alice, item.id, """{"title":"a\u0000b"}""").invalidFields())
+        assertEquals(listOf("note"), client.patchItem(alice, item.id, """{"note":"a\u0000b"}""").invalidFields())
+        assertEquals(item, client.getItem(alice, item.id).body<ItemResponse>())
+        assertEquals(1L, rowCount())
+    }
+
+    @Test
+    fun aMultiLineNoteIsAccepted() = assertNoServerError { client ->
+        val note = "First line\nSecond\tcolumn\r\nThird line"
+        val response = client.postItem(alice, ItemDraft("ok", note = note))
+        assertEquals(HttpStatusCode.Created, response.status)
+        assertEquals(note, response.body<ItemResponse>().note)
     }
 }

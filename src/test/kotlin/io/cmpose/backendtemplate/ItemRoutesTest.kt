@@ -11,10 +11,17 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import kotlin.test.BeforeTest
@@ -28,12 +35,23 @@ class ItemRoutesTest {
     @BeforeTest
     fun clean() = TestDb.reset()
 
-    private fun withApp(block: suspend ApplicationTestBuilder.(HttpClient) -> Unit) = testApplication {
-        application { module(authDeps()) }
-        block(jsonClient())
-    }
+    /** The app with an item quota of [maxItems] (0, the default: off). */
+    private fun withApp(maxItems: Int = 0, block: suspend ApplicationTestBuilder.(HttpClient) -> Unit) =
+        testApplication {
+            // cmpose:sharing-off: val config = testConfig().copy(maxItemsPerUser = maxItems)
+            val config = testConfig().copy(maxItemsPerSpace = maxItems)
+            application { module(authDeps(config = config)) }
+            block(jsonClient())
+        }
 
     private fun rowCount() = transaction(TestDb.database) { Items.selectAll().count() }
+
+    private suspend fun assertItemQuotaExceeded(response: HttpResponse) {
+        assertEquals(HttpStatusCode.Conflict, response.status)
+        val error = Json.parseToJsonElement(response.bodyAsText()).jsonObject["error"]!!.jsonObject
+        assertEquals("QUOTA_EXCEEDED", error["code"]!!.jsonPrimitive.content)
+        assertEquals("items", error["quota"]?.jsonPrimitive?.content)
+    }
 
     private val alice = TestKeys.token(sub = "alice")
 
@@ -148,7 +166,69 @@ class ItemRoutesTest {
         assertEquals(1, client.recentItems(bob).size)
     }
 
+    @Test
+    fun itemPastTheQuotaIs409() = withApp(maxItems = 2) { client ->
+        repeat(2) { client.createItem(alice) }
+        assertItemQuotaExceeded(client.postItem(alice, ItemDraft("Bread")))
+        assertEquals(2L, rowCount())
+        // The quota counts each owner's items on their own: another user still creates.
+        client.createItem(TestKeys.token(sub = "bob"))
+        assertEquals(3L, rowCount())
+    }
+
+    @Test
+    fun deletingAnItemMakesRoomForANewOne() = withApp(maxItems = 2) { client ->
+        val first = client.createItem(alice)
+        client.createItem(alice)
+        assertItemQuotaExceeded(client.postItem(alice, ItemDraft("Bread")))
+        assertEquals(HttpStatusCode.NoContent, client.deleteItem(alice, first.id).status)
+        client.createItem(alice, ItemDraft("Bread"))
+        assertEquals(2L, rowCount())
+    }
+
+    @Test
+    fun zeroItemQuotaIsOff() = withApp(maxItems = 0) { client ->
+        repeat(3) { client.createItem(alice) }
+        assertEquals(3L, rowCount())
+    }
+
+    @Test
+    fun concurrentCreatesCannotPassTheItemQuota() = assertNoDeadlock {
+        withApp(maxItems = 2) { client ->
+            client.createItem(alice)
+            // Either create alone fits (2); both together (3) do not. One stops at its insert with the counted row
+            // locked, the other at that lock; without the lock both would count 1 and stop at the insert.
+            val responses = InsertGate("items").use { gate ->
+                coroutineScope {
+                    val creates = List(2) { async { client.postItem(alice, ItemDraft("Bread")) } }
+                    gate.awaitWaiting(2)
+                    gate.close()
+                    creates.awaitAll()
+                }
+            }
+            assertEquals(
+                listOf(HttpStatusCode.Created, HttpStatusCode.Conflict),
+                responses.map { it.status }.sortedBy { it.value },
+            )
+            assertItemQuotaExceeded(responses.single { it.status == HttpStatusCode.Conflict })
+        }
+        assertEquals(2L, rowCount())
+    }
+
     // cmpose:sharing
+    @Test
+    fun theItemQuotaCountsEachSpaceOnItsOwn() = withApp(maxItems = 2) { client ->
+        val bob = TestKeys.token(sub = "bob")
+        val space = client.sharedSpace(alice, "Trip", bob to Role.EDITOR)
+        repeat(2) { client.createItem(alice) }
+        assertItemQuotaExceeded(client.postItem(alice, ItemDraft("Bread")))
+        // Another space of the same owner has room of its own, whoever writes to it.
+        client.createItem(bob, ItemDraft("Tent", spaceId = space.id))
+        client.createItem(alice, ItemDraft("Map", spaceId = space.id))
+        assertItemQuotaExceeded(client.postItem(bob, ItemDraft("Stove", spaceId = space.id)))
+        assertEquals(4L, rowCount())
+    }
+
     @Test
     fun itemsLiveInTheChosenSpace() = withApp { client ->
         val bob = TestKeys.token(sub = "bob")

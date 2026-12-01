@@ -73,7 +73,7 @@ private fun Application.installCors(origins: List<String>) {
             val url = Url(origin)
             allowHost(url.hostWithPortIfSpecified, schemes = listOf(url.protocol.name))
         }
-        listOf(HttpMethod.Get, HttpMethod.Post, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Options)
+        listOf(HttpMethod.Get, HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Options)
             .forEach(::allowMethod)
         listOf(HttpHeaders.Authorization, HttpHeaders.ContentType, REQUEST_ID_HEADER, CLIENT_VERSION_HEADER)
             .forEach(::allowHeader)

@@ -5,6 +5,10 @@ import io.ktor.http.HttpStatusCode
 /** A limit set in `AppConfig`; [wire] is the `quota` value of its 409 `QUOTA_EXCEEDED`. */
 enum class Quota(val wire: String) {
     STORAGE("storage"),
+    FILES("files"),
+    // cmpose:sample
+    ITEMS("items"),
+    // /cmpose:sample
     // cmpose:sharing
     SPACES("spaces"),
     MEMBERS("members"),
@@ -16,6 +20,10 @@ enum class Quota(val wire: String) {
 fun quotaExceeded(quota: Quota): Nothing {
     val message = when (quota) {
         Quota.STORAGE -> "Storage quota reached"
+        Quota.FILES -> "File limit reached"
+        // cmpose:sample
+        Quota.ITEMS -> "Item limit reached"
+        // /cmpose:sample
         // cmpose:sharing
         Quota.SPACES -> "Space limit reached"
         Quota.MEMBERS -> "This space is full"

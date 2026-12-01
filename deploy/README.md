@@ -126,6 +126,12 @@ means restoring that dump.
   takes more than a few seconds) and holds no cached key, authenticated requests answer `503 AUTH_UNAVAILABLE` instead
   of `401`.
 - The server's clock must be synchronised (NTP); a clock off by more than the tolerance rejects valid tokens.
+- Revocation: as the server only checks signatures and claims, it does not ask Firebase whether a user still exists or
+  is enabled. A token of a user disabled or deleted in Firebase, or a token copied from a device, keeps working until
+  its `exp`, at most one hour after it was issued (Firebase sets that lifetime; the server cannot shorten it). To cut a
+  user off, disable them in Firebase (Authentication → Users), which stops new tokens, and wait out that hour. Blocking
+  a user at once would need a server-side list of blocked Firebase uids checked on every request; the template does
+  not ship one.
 
 ## Privacy notes
 
@@ -141,9 +147,9 @@ means restoring that dump.
 <!-- /cmpose:sharing -->
 - Only an email the sign-in provider marks as verified is stored and shown; an unverified one is never kept.
 <!-- cmpose:sharing -->
-- By default every member of a space sees the other members' verified emails in its members list.
-  `MEMBER_EMAILS_VISIBLE_TO=owners` shows them to the space's owners only (the others get `null`; each member still
-  sees their own). Say in the app's privacy policy who sees a member's email.
+- By default only a space's owners see the other members' verified emails in its members list (the others get
+  `null`; each member still sees their own). `MEMBER_EMAILS_VISIBLE_TO=members` shows them to every member of the
+  space. Say in the app's privacy policy who sees a member's email.
 <!-- /cmpose:sharing -->
 - An unexpected error (500) is logged with its exception classes and stack frames, never their messages, which may
   quote personal data. An `ErrorReporter` passed in `AppDeps` (Sentry, OpenTelemetry) gets the whole exception: it
@@ -154,6 +160,10 @@ means restoring that dump.
 - A write that would pass a quota is refused with `409 QUOTA_EXCEEDED`, whose body names the quota (`quota`); the
   limit itself is not sent. `0` turns a quota off. Lowering one deletes nothing: only new writes are refused.
 - `MAX_STORAGE_BYTES_PER_USER` (default 104857600, 100 MB) caps the total size of a user's files (`quota`: `storage`).
+- `MAX_FILES_PER_USER` (default 10000) caps how many files a user has (`quota`: `files`).
+<!-- cmpose:sample -->
+- The sample feature's items have a count quota too (default 10000, `quota`: `items`); `.env.example` names it.
+<!-- /cmpose:sample -->
 
 ## Orphan files
 
@@ -179,7 +189,10 @@ than 100 of the files it checked, and more than half of them, have no row. Real 
   (default 20) caps the spaces a user owns besides the personal one (`spaces`), `MAX_MEMBERS_PER_SPACE` (default 50)
   the members of a space, owner included, checked when an invite is accepted (`members`), and
   `MAX_PENDING_INVITES_PER_SPACE` (default 20) the valid invites of a space (`invites`).
-- `MEMBER_EMAILS_VISIBLE_TO` (default `members`) is who sees other members' emails in a members list: `members` (every
+<!-- cmpose:sample -->
+- `MAX_ITEMS_PER_SPACE` (default 10000) caps the sample feature's items in one space, whoever adds them (`items`).
+<!-- /cmpose:sample -->
+- `MEMBER_EMAILS_VISIBLE_TO` (default `owners`) is who sees other members' emails in a members list: `members` (every
   member) or `owners` (the space's owners; the others get `null` in place of other members' emails). Each member
   always sees their own. A server-wide setting rather than one per space: who sees an email is a privacy policy
   statement, made once for the app.

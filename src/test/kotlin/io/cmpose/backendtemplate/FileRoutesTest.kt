@@ -65,6 +65,7 @@ class FileRoutesTest {
     private fun withApp(
         maxUploadBytes: Long = 10_485_760L,
         maxStorageBytesPerUser: Long = 0L,
+        maxFilesPerUser: Int = 0,
         rateLimitSensitivePerMinute: Int = testConfig().rateLimitSensitivePerMinute,
         block: suspend ApplicationTestBuilder.(HttpClient) -> Unit,
     ) = testApplication {
@@ -72,6 +73,7 @@ class FileRoutesTest {
             filesDir = dir.toString(),
             maxUploadBytes = maxUploadBytes,
             maxStorageBytesPerUser = maxStorageBytesPerUser,
+            maxFilesPerUser = maxFilesPerUser,
             rateLimitSensitivePerMinute = rateLimitSensitivePerMinute,
         )
         application { module(authDeps(config = config)) }
@@ -87,10 +89,10 @@ class FileRoutesTest {
     /** A PNG of exactly [size] bytes: [PNG_BYTES] padded with zeros. */
     private fun pngOf(size: Int) = PNG_BYTES + ByteArray(size - PNG_BYTES.size)
 
-    private suspend fun assertQuotaExceeded(response: HttpResponse) {
+    private suspend fun assertQuotaExceeded(response: HttpResponse, quota: String = "storage") {
         assertEquals(HttpStatusCode.Conflict, response.status)
         assertEquals("QUOTA_EXCEEDED", response.errorCode())
-        assertEquals("storage", response.quota())
+        assertEquals(quota, response.quota())
     }
 
     private fun rowCount() = transaction(TestDb.database) { StoredFiles.selectAll().count() }
@@ -352,6 +354,65 @@ class FileRoutesTest {
         assertEquals(2, dir.listDirectoryEntries().size)
     }
 
+    @Test
+    fun filePastTheCountQuotaIs409() = withApp(maxFilesPerUser = 2) { client ->
+        repeat(2) { assertEquals(HttpStatusCode.Created, client.upload(alice).status) }
+        val filesBefore = dir.listDirectoryEntries().size
+        assertQuotaExceeded(client.upload(alice), quota = "files")
+        assertEquals(2L, rowCount())
+        assertEquals(filesBefore, dir.listDirectoryEntries().size)
+        // The quota is per user: another user still uploads.
+        assertEquals(HttpStatusCode.Created, client.upload(bob).status)
+    }
+
+    @Test
+    fun deletingAFileMakesRoomForANewOne() = withApp(maxFilesPerUser = 2) { client ->
+        val first = client.upload(alice).body<Uploaded>().id
+        client.upload(alice)
+        assertQuotaExceeded(client.upload(alice), quota = "files")
+        assertEquals(HttpStatusCode.NoContent, client.delete("/api/v1/files/$first") { bearerAuth(alice) }.status)
+        assertEquals(HttpStatusCode.Created, client.upload(alice).status)
+        assertEquals(2L, rowCount())
+    }
+
+    @Test
+    fun zeroFileCountQuotaIsOff() = withApp(maxFilesPerUser = 0) { client ->
+        repeat(3) { assertEquals(HttpStatusCode.Created, client.upload(alice).status) }
+        assertEquals(3L, rowCount())
+    }
+
+    @Test
+    fun bothFileQuotasApplyTogether() = withApp(maxStorageBytesPerUser = 1000, maxFilesPerUser = 2) { client ->
+        assertEquals(HttpStatusCode.Created, client.upload(alice, pngOf(600)).status)
+        assertQuotaExceeded(client.upload(alice, pngOf(500)), quota = "storage")
+        assertEquals(HttpStatusCode.Created, client.upload(alice, pngOf(100)).status)
+        assertQuotaExceeded(client.upload(alice, pngOf(100)), quota = "files")
+        assertEquals(2L, rowCount())
+    }
+
+    @Test
+    fun concurrentUploadsCannotPassTheFileCountQuota() = assertNoDeadlock {
+        withApp(maxFilesPerUser = 2) { client ->
+            assertEquals(HttpStatusCode.Created, client.upload(alice).status)
+            // Either upload alone fits (2 files); both together (3) do not.
+            val responses = InsertGate("files").use { gate ->
+                coroutineScope {
+                    val uploads = List(2) { async { client.upload(alice) } }
+                    gate.awaitWaiting(2)
+                    gate.close()
+                    uploads.awaitAll()
+                }
+            }
+            assertEquals(
+                listOf(HttpStatusCode.Created, HttpStatusCode.Conflict),
+                responses.map { it.status }.sortedBy { it.value },
+            )
+            assertQuotaExceeded(responses.single { it.status == HttpStatusCode.Conflict }, quota = "files")
+        }
+        assertEquals(2L, rowCount())
+        assertEquals(2, dir.listDirectoryEntries().size)
+    }
+
     // cmpose:sharing
     private val carol = TestKeys.token(sub = "carol")
 
@@ -409,6 +470,18 @@ class FileRoutesTest {
         assertEquals(HttpStatusCode.Created, client.upload(bob, pngOf(500)).status)
         assertEquals(2L, rowCount())
         assertEquals(2, dir.listDirectoryEntries().size)
+    }
+
+    @Test
+    fun editorUploadCountsAgainstTheOwnersFileCount() = withApp(maxFilesPerUser = 2) { client ->
+        val space = client.sharedSpace(alice, "Trip", bob to Role.EDITOR)
+        // Alice's own space counts too: the count is over every space she owns.
+        assertEquals(HttpStatusCode.Created, client.upload(alice).status)
+        assertEquals(HttpStatusCode.Created, client.upload(bob, spaceId = space.id).status)
+        assertQuotaExceeded(client.upload(bob, spaceId = space.id), quota = "files")
+        // Bob's personal space is his own: his quota, still empty.
+        assertEquals(HttpStatusCode.Created, client.upload(bob).status)
+        assertEquals(3L, rowCount())
     }
 
     @Test

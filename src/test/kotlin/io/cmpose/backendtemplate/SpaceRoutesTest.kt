@@ -162,6 +162,20 @@ class SpaceRoutesTest {
     }
 
     @Test
+    fun controlCharactersInANameAre400() = assertNoServerError { client ->
+        listOf("Tr\u0000ip", "Tr\u0007ip", "Tr\nip").forEach { name ->
+            val created = client.post("/api/v1/spaces") { jsonBody(alice, SpaceDraft(name)) }
+            assertEquals(HttpStatusCode.BadRequest, created.status, name)
+            assertEquals("BAD_REQUEST", created.errorCode())
+        }
+        val space = client.createSpace(alice, "Trip")
+        val renamed = client.patch("/api/v1/spaces/${space.id}") { jsonBody(alice, SpaceDraft("Tr\u0000ip")) }
+        assertEquals(HttpStatusCode.BadRequest, renamed.status)
+        assertEquals("BAD_REQUEST", renamed.errorCode())
+        assertEquals(listOf(PERSONAL_SPACE_NAME, "Trip"), client.spaces(alice).map { it.name })
+    }
+
+    @Test
     fun deletingASpaceRemovesMembersInvitesAndFiles() = withApp { client ->
         val space = client.sharedSpace(alice, "Trip", bob to Role.EDITOR)
         client.invite(alice, space.id, Role.VIEWER)

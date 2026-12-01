@@ -109,6 +109,16 @@ class AuthTest {
     fun wrongAudienceIs401() = assertRejected(TestKeys.token(aud = "someone-else"), "wrong audience")
 
     @Test
+    fun `a token with a second audience is refused`() =
+        assertRejected(TestKeys.token(extraAudiences = listOf("other")), "wrong audience")
+
+    @Test
+    fun `a token without exp is refused`() = assertRejected(TestKeys.token(withExpiry = false), "missing claim exp")
+
+    @Test
+    fun `a token without iat is refused`() = assertRejected(TestKeys.token(withIssuedAt = false), "missing claim iat")
+
+    @Test
     fun wrongIssuerIs401() =
         assertRejected(TestKeys.token(iss = "https://evil.example/${TestKeys.PROJECT_ID}"), "wrong issuer")
 

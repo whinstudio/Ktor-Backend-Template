@@ -46,7 +46,7 @@ jobs:
     steps:
       - name: Skip without an NVD API key
         if: env.NVD_API_KEY == ''
-        run: echo "::notice::NVD_API_KEY secret is not set; the OWASP dependency scan was skipped."
+        run: echo "::warning::NVD_API_KEY secret is not set; the OWASP dependency scan did not run."
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: env.NVD_API_KEY != ''
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
@@ -63,7 +63,7 @@ jobs:
           path: ~/.gradle/dependency-check-data
           key: nvd-${{ github.run_id }}
           restore-keys: nvd-
-      - name: OWASP dependency-check (fails on CVSS >= 9)
+      - name: OWASP dependency-check (fails on CVSS >= 7)
         if: env.NVD_API_KEY != ''
         run: ./gradlew dependencyCheckAnalyze --no-configuration-cache
 

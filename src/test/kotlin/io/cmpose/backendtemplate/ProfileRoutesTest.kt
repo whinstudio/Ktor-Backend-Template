@@ -102,6 +102,18 @@ class ProfileRoutesTest {
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertNull(client.displayName(alice))
     }
+
+    @Test
+    fun controlCharactersInTheDisplayNameAre400() = assertNoServerError { client ->
+        client.profile(alice, ProfileUpdate(displayName = "Ada"))
+        listOf("\u0000", "\u001F", "\n", "\t").forEach { c ->
+            val response = client.profile(alice, ProfileUpdate(displayName = "A${c}da"))
+            assertEquals(HttpStatusCode.BadRequest, response.status, "${c[0].code}")
+            assertEquals("BAD_REQUEST", response.errorCode())
+            assertEquals(listOf("displayName"), response.errorFields())
+        }
+        assertEquals("Ada", client.displayName(alice))
+    }
     // cmpose:sharing
 
     @Test
@@ -143,6 +155,14 @@ class ProfileRoutesTest {
         }
         assertEquals("Old", client.displayName(alice))
         assertEquals("Ev", client.personalSpace(alice).name)
+    }
+    @Test
+    fun controlCharactersInThePersonalSpaceNameAre400() = assertNoServerError { client ->
+        val response = client.profile(alice, ProfileUpdate(displayName = "Ada", personalSpaceName = "E\u0000v"))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals("BAD_REQUEST", response.errorCode())
+        assertEquals(listOf("personalSpaceName"), response.errorFields())
+        assertNull(client.displayName(alice))
     }
     // /cmpose:sharing
 }

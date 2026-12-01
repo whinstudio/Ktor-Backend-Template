@@ -210,6 +210,35 @@ class InviteRoutesTest {
         assertEquals(before, inviteRows())
     }
 
+    @Test
+    fun personalSpaceCannotBeShared() = withApp { client ->
+        val personal = client.personalSpace(alice)
+        val refused = client.inviteResponse(alice, personal.id, Role.EDITOR)
+        assertEquals(HttpStatusCode.BadRequest, refused.status)
+        assertEquals("BAD_REQUEST", refused.errorCode())
+        assertEquals(emptyList(), client.pendingInvites(alice, personal.id).body<List<PendingInvite>>())
+
+        val space = client.createSpace(alice, "Trip")
+        assertEquals(HttpStatusCode.Created, client.inviteResponse(alice, space.id, Role.EDITOR).status)
+    }
+
+    @Test
+    fun inviteToAPersonalSpaceCannotBeAccepted() = withApp { client ->
+        val personal = client.personalSpace(alice)
+        val aliceId = UserId(UUID.fromString(client.userId(alice)))
+        val link = InviteRepository(TestDb.database, ttlDays = 7).create(UUID.fromString(personal.id), aliceId, Role.EDITOR)
+        val before = inviteRows()
+
+        val accept = client.accept(bob, link.token)
+        assertEquals(HttpStatusCode.BadRequest, accept.status)
+        assertEquals("BAD_REQUEST", accept.errorCode())
+        val bobSpaces = client.spaces(bob)
+        assertEquals(1, bobSpaces.count { it.personal })
+        assertTrue(bobSpaces.none { it.id == personal.id })
+        assertEquals(1, client.personalSpace(alice).memberCount)
+        assertEquals(before, inviteRows())
+    }
+
     private fun inviteRows() = transaction(TestDb.database) {
         Invites.selectAll().map { row -> Invites.columns.map { row[it] } }.sortedBy { it.first().toString() }
     }

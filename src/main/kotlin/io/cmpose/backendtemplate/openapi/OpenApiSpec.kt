@@ -2,6 +2,7 @@ package io.cmpose.backendtemplate.openapi
 
 import io.cmpose.backendtemplate.feature.sample.itemPaths
 import io.cmpose.backendtemplate.feature.sample.itemSchemas
+import io.cmpose.backendtemplate.plugins.Quota
 import io.cmpose.backendtemplate.sharing.MAX_SPACE_NAME
 import io.cmpose.backendtemplate.users.MAX_DISPLAY_NAME
 import io.ktor.http.HttpStatusCode
@@ -187,8 +188,8 @@ private fun JsonObjectBuilder.errorSchema() {
         put("requestId", string())
         put("fields", arrayOf(field))
         put("minVersion", string(description = "Only on 426 CLIENT_UPGRADE_REQUIRED"))
-        // cmpose:sharing-off: put("quota", string(description = "Only on 409 QUOTA_EXCEEDED: storage"))
-        put("quota", string(description = "Only on 409 QUOTA_EXCEEDED: storage, spaces, members or invites"))
+        val quotas = Quota.entries.joinToString { it.wire }
+        put("quota", string(description = "Only on 409 QUOTA_EXCEEDED, one of: $quotas"))
     }
     put("Error", objectOf(listOf("error")) { put("error", detail) })
 }

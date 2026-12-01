@@ -10,6 +10,7 @@ import io.cmpose.backendtemplate.files.removeFiles
 import io.cmpose.backendtemplate.plugins.FieldError
 import io.cmpose.backendtemplate.plugins.SENSITIVE_LIMIT
 import io.cmpose.backendtemplate.plugins.badRequest
+import io.cmpose.backendtemplate.plugins.hasControlCharacters
 import io.cmpose.backendtemplate.sharing.SpaceRepository
 import io.cmpose.backendtemplate.sharing.spaceName
 import io.ktor.http.HttpStatusCode
@@ -40,7 +41,10 @@ data class ProfileUpdate(
     // /cmpose:sharing
 )
 
-/** [name] trimmed, null when it is null or blank, or 400 when it is longer than [MAX_DISPLAY_NAME]. */
+/**
+ * [name] trimmed, null when it is null or blank, or 400 when it is longer than [MAX_DISPLAY_NAME] or holds a control
+ * character.
+ */
 internal fun displayName(name: String?): String? {
     val trimmed = name?.trim()?.ifEmpty { null } ?: return null
     if (trimmed.length > MAX_DISPLAY_NAME) {
@@ -48,6 +52,9 @@ internal fun displayName(name: String?): String? {
             "Invalid display name",
             listOf(FieldError("displayName", "must be at most $MAX_DISPLAY_NAME characters")),
         )
+    }
+    if (trimmed.hasControlCharacters()) {
+        badRequest("Invalid display name", listOf(FieldError("displayName", "must not contain control characters")))
     }
     return trimmed
 }

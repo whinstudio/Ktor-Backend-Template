@@ -52,10 +52,11 @@ internal fun rejectToken(reason: String): Nothing? {
 
 /**
  * Verifies Firebase ID tokens with Google's published securetoken keys ([jwks]): an RS256 signature by the key the
- * `kid` names, `iss` and `aud` bound to [projectId], `exp`/`iat`/`auth_time` with [leewaySeconds] of clock skew and a
- * non-empty `sub` and a `firebase.sign_in_provider` in [allowedSignInProviders] (a token without one is refused, so
- * anonymous, phone or custom sign-ins get no account unless listed). No Admin SDK, no service account. Every refusal
- * is logged at WARN as "Token rejected: <reason>", so a 401 on a device can be explained from the log.
+ * `kid` names, `iss` and a single `aud` bound to [projectId], `exp` and `iat` required, `exp`/`iat`/`auth_time` with
+ * [leewaySeconds] of clock skew and a non-empty `sub` and a `firebase.sign_in_provider` in [allowedSignInProviders] (a
+ * token without one is refused, so anonymous, phone or custom sign-ins get no account unless listed). No Admin SDK,
+ * no service account. Every refusal is logged at WARN as "Token rejected: <reason>", so a 401 on a device can be
+ * explained from the log.
  *
  * A `kid` not yet seen in Google's key set may reach Google at most once per [UNKNOWN_KID_LOOKUP_INTERVAL_MILLIS] (one
  * global slot, not one per kid); any other is refused as "unknown kid" without a lookup. So a flood of made-up kids
@@ -259,6 +260,10 @@ class FirebaseTokenVerifier(
     private fun verifierFor(key: RSAPublicKey) = JWT.require(Algorithm.RSA256(key, null))
         .withIssuer("https://securetoken.google.com/$projectId")
         .withAudience(projectId)
+        // withAudience accepts any audience list that contains the project; Firebase issues exactly one.
+        .withClaim("aud") { _, jwt -> jwt.audience == listOf(projectId) }
+        .withClaimPresence("exp")
+        .withClaimPresence("iat")
         .acceptLeeway(leewaySeconds)
         .withClaim("auth_time") { claim, _ -> isPast(claim.asLong()) }
         .build()

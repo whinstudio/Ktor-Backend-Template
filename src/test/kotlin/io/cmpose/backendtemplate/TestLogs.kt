@@ -5,7 +5,13 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.classic.spi.IThrowableProxy
 import ch.qos.logback.core.read.ListAppender
+import io.cmpose.backendtemplate.config.AppConfig
+import io.cmpose.backendtemplate.plugins.ErrorReporter
+import io.ktor.client.HttpClient
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
 import org.slf4j.LoggerFactory
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertTrue
 
 /** Runs [block] and returns every log event it produced, from any logger. */
@@ -46,4 +52,23 @@ fun ILoggingEvent.fullText(): String = buildString {
     generateSequence<IThrowableProxy>(throwableProxy) { it.cause }.forEach {
         append(it.className).append(": ").append(it.message)
     }
+}
+
+/**
+ * Runs [block] against the app on [authDeps] with an error reporter and fails when an ERROR line was logged or the
+ * reporter was called meanwhile: for answers that must be the client's error, never the server's.
+ */
+fun assertNoServerError(config: AppConfig = testConfig(), block: suspend ApplicationTestBuilder.(HttpClient) -> Unit) {
+    val reported = CopyOnWriteArrayList<Throwable>()
+    val logs = capturedLogs {
+        testApplication {
+            val deps = authDeps(config = config)
+            val reporter = ErrorReporter { e, _ -> reported += e }
+            application { module(AppDeps(deps.config, deps.jwkProvider, deps.db, errorReporter = reporter)) }
+            block(jsonClient())
+        }
+    }
+    assertTrue(reported.isEmpty(), "reported: $reported")
+    val errors = logs.filter { it.level == Level.ERROR }.map { it.fullText() }
+    assertTrue(errors.isEmpty(), "$errors")
 }
