@@ -13,7 +13,7 @@ RUN ./gradlew --no-daemon shadowJar
 FROM eclipse-temurin:21-jre-alpine@sha256:51ab5e3302e7141ce665ca3ea85e8b5cd648eafbc3c0c90dd79d6537684e4555
 ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}
-ENV JAVA_OPTS="-XX:MaxRAMPercentage=75"
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
 # A fixed non-root user; the files directory is created here so a fresh named volume inherits its owner.
 RUN adduser -u 10001 -D app \
     && mkdir -p /app /data/files \
@@ -21,5 +21,6 @@ RUN adduser -u 10001 -D app \
 COPY --from=build /src/build/libs/app.jar /app/app.jar
 USER 10001
 EXPOSE 8080
-# Logs go to stdout (logback); JAVA_OPTS=-Xmx384m in the .env overrides the default heap share.
+# Logs go to stdout (logback). JAVA_OPTS in the .env replaces this default (e.g. -Xmx384m for a fixed heap); keep
+# -XX:+ExitOnOutOfMemoryError in it, so the process exits on OutOfMemoryError and the restart policy brings it back.
 ENTRYPOINT ["sh","-c","exec java $JAVA_OPTS -jar /app/app.jar"]

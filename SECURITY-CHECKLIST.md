@@ -32,8 +32,9 @@ The sample feature (`feature/sample`, `V3__sample.sql` and its tests) follows ev
    times or a role). The JSON setup rejects unknown fields with a 400, which blocks mass assignment.
 1. Validate every field at the boundary (length in characters, ranges, formats) and answer 400 with `fields`, all
    invalid fields at once. Repeat the key limits as `CHECK` constraints in the migration.
-1. Bodies are capped globally (`MAX_JSON_BYTES`, `MAX_UPLOAD_BYTES`); keep a route under them. Files go through the
-   file routes, which decide the type from the bytes and name the file themselves.
+1. Bodies are capped globally (`MAX_JSON_BYTES`, `MAX_UPLOAD_BYTES`); keep a route under them. At most
+   `MAX_CONCURRENT_JSON_BODIES` non-multipart bodies are read and parsed at once; one more is 503 `REQUESTS_BUSY`.
+   Files go through the file routes, which decide the type from the bytes and name the file themselves.
 1. Queries use Exposed's DSL or bound parameters. Never build SQL with string templates or concatenation; a table or
    column name chosen from input comes from an allow-list. Never pass input to a shell, `eval`, a template or a path.
 1. An outbound request built from input (webhook, link preview) needs a host allow-list (SSRF); a redirect target

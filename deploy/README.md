@@ -7,6 +7,7 @@ that the server repository takes in; nothing shared is edited by hand to add an 
 |------|-----------------------------|
 | `docker-compose.cmpose-app.yml` | `apps/docker-compose.cmpose-app.yml` |
 | `nginx/cmpose-app.conf` | `/etc/nginx/apps/cmpose-app.conf` (the nginx config folder the server repository mounts) |
+| `nginx/cmpose-app-limits.conf` | `/etc/nginx/conf.d/cmpose-app-limits.conf` (a folder nginx's `http` block includes) |
 | `.env.example` | filled in as `apps/cmpose-app.env` |
 | `sql/create-cmpose-app.sql` | copied to the server and run once (step 1), then deleted |
 | `Dockerfile` | used by CI only; the image is `ghcr.io/<owner>/cmpose-app` |
@@ -19,6 +20,8 @@ All values below (`<owner>`, `<domain>`, passwords, project ids) are placeholder
 ## Server repository contract
 
 - nginx's main server block contains `include /etc/nginx/apps/*.conf;`. It owns TLS and HSTS.
+- nginx's `http` block includes a folder for the apps' request and connection zones, for example
+  `include /etc/nginx/conf.d/*.conf;` (the default of the official nginx image).
 - The main compose file defines the external networks `proxy` (nginx and the apps) and `db` (PostgreSQL and the
   apps). PostgreSQL is reachable on `db` as host `postgres`.
 - App fragments are added with `docker compose -f docker-compose.yml -f apps/docker-compose.<app>.yml …` (paths then
@@ -27,6 +30,8 @@ All values below (`<owner>`, `<domain>`, passwords, project ids) are placeholder
   on the server, with a copy in the owner's password manager.
 - The top-level `.env` of the server repository sets `IMAGE_OWNER` (the GitHub owner, lower case) and optionally
   `IMAGE_TAG` and `CMPOSE_APP_MEM_LIMIT` (default `512m`).
+- `JAVA_OPTS` (default `-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError`): the process exits on
+  OutOfMemoryError, so the container's restart policy brings it back; an override must keep that flag.
 - The compose file caps the app's logs with Docker's `json-file` driver (`max-size: 10m`, `max-file: 3`), so they
   never use more than about 30 MB of the server's disk.
 - The image is `ghcr.io/${IMAGE_OWNER}/cmpose-app:${IMAGE_TAG:-latest}`. CI pushes `:<short sha>`, `:latest` (from
@@ -62,11 +67,12 @@ Run from the server repository's root.
 2. Write the secrets: copy `.env.example` to `apps/cmpose-app.env`, fill in `DATABASE_PASSWORD` and
    `FIREBASE_PROJECT_ID` (see the Firebase checklist below), `chmod 600 apps/cmpose-app.env`, and store a copy in the
    password manager.
-3. Copy the two files:
+3. Copy the three files. The location file applies limits whose zones the limits file defines, so nginx needs both:
 
    ```sh
    cp <template>/deploy/docker-compose.cmpose-app.yml apps/
    cp <template>/deploy/nginx/cmpose-app.conf <nginx apps folder>/
+   cp <template>/deploy/nginx/cmpose-app-limits.conf <nginx conf.d folder>/
    ```
 
 4. Start the app and wait for it to become healthy (Flyway migrates the database at startup):

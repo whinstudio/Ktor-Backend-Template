@@ -57,8 +57,19 @@ class AppConfigTest {
         assertEquals(10_485_760L, config.maxUploadBytes)
         assertEquals(4, config.maxConcurrentUploads)
         assertEquals(8, config.maxConcurrentDownloads)
+        assertEquals(16, config.maxConcurrentJsonBodies)
         assertNull(config.minClientVersion)
         assertEquals("dev", config.appVersion)
+    }
+
+    @Test
+    fun jsonBodyLimitDefaultsTo64KiB() {
+        assertEquals(65_536L, AppConfig.fromEnv(required).maxJsonBytes)
+    }
+
+    @Test
+    fun explicitJsonBodyLimitWins() {
+        assertEquals(1_048_576L, AppConfig.fromEnv(required + ("MAX_JSON_BYTES" to "1048576")).maxJsonBytes)
     }
 
     @Test
@@ -174,6 +185,10 @@ class AppConfigTest {
 
     @Test
     fun badMaxConcurrentDownloadsIsReportedByName() = assertReportedByName("MAX_CONCURRENT_DOWNLOADS", "0", "-3", "many")
+
+    @Test
+    fun badMaxConcurrentJsonBodiesIsReportedByName() =
+        assertReportedByName("MAX_CONCURRENT_JSON_BODIES", "0", "-3", "many")
 
     @Test
     fun badTrustedProxyIsReportedByName() = assertReportedByName("TRUSTED_PROXIES", "10.0.0.0/33", "not-an-ip")
