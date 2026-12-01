@@ -119,15 +119,16 @@ class MemberRoutesTest {
     }
 
     @Test
-    fun membersListPutsTheOwnerFirst() = withApp { client ->
-        val space = client.sharedSpace(alice, "Trip", carol to Role.EDITOR, bob to Role.VIEWER)
-        val members = client.members(bob, space.id)
-        assertEquals(listOf("alice", "carol", "bob").map { client.userId(TestKeys.token(sub = it)) }, members.map { it.userId })
-        val owner = members.first()
-        assertEquals(Role.OWNER, owner.role)
-        assertEquals("alice@example.com", owner.email)
-        assertTrue(members.zipWithNext().drop(1).all { (a, b) -> a.joinedAt <= b.joinedAt })
-    }
+    fun membersListPutsTheOwnerFirst() =
+        withApp(testConfig().copy(memberEmailsVisibleTo = MemberEmailVisibility.MEMBERS)) { client ->
+            val space = client.sharedSpace(alice, "Trip", carol to Role.EDITOR, bob to Role.VIEWER)
+            val members = client.members(bob, space.id)
+            assertEquals(listOf("alice", "carol", "bob").map { client.userId(TestKeys.token(sub = it)) }, members.map { it.userId })
+            val owner = members.first()
+            assertEquals(Role.OWNER, owner.role)
+            assertEquals("alice@example.com", owner.email)
+            assertTrue(members.zipWithNext().drop(1).all { (a, b) -> a.joinedAt <= b.joinedAt })
+        }
 
     @Test
     fun membersCarryTheirDisplayName() = withApp { client ->
@@ -154,8 +155,8 @@ class MemberRoutesTest {
         members(token, spaceId).associate { it.userId to it.email }
 
     @Test
-    fun ownersOnlyVisibilityHidesOtherMembersEmailsFromNonOwners() =
-        withApp(testConfig().copy(memberEmailsVisibleTo = MemberEmailVisibility.OWNERS)) { client ->
+    fun byDefaultOnlyOwnersSeeOtherMembersEmails() =
+        withApp { client ->
             val bobWithEmail = TestKeys.token(sub = "bob", email = "bob@example.com")
             val carolWithEmail = TestKeys.token(sub = "carol", email = "carol@example.com")
             val space = client.sharedSpace(alice, "Trip", bobWithEmail to Role.VIEWER, carolWithEmail to Role.EDITOR)
@@ -180,13 +181,14 @@ class MemberRoutesTest {
         }
 
     @Test
-    fun everyMemberSeesTheEmailsByDefault() = withApp { client ->
-        val bobWithEmail = TestKeys.token(sub = "bob", email = "bob@example.com")
-        val space = client.sharedSpace(alice, "Trip", bobWithEmail to Role.VIEWER, carol to Role.EDITOR)
-        val (aliceId, bobId, carolId) = listOf(alice, bob, carol).map { client.userId(it) }
-        assertEquals(
-            mapOf(aliceId to "alice@example.com", bobId to "bob@example.com", carolId to null),
-            client.emails(carol, space.id),
-        )
-    }
+    fun membersVisibilityShowsEveryMemberTheEmails() =
+        withApp(testConfig().copy(memberEmailsVisibleTo = MemberEmailVisibility.MEMBERS)) { client ->
+            val bobWithEmail = TestKeys.token(sub = "bob", email = "bob@example.com")
+            val space = client.sharedSpace(alice, "Trip", bobWithEmail to Role.VIEWER, carol to Role.EDITOR)
+            val (aliceId, bobId, carolId) = listOf(alice, bob, carol).map { client.userId(it) }
+            assertEquals(
+                mapOf(aliceId to "alice@example.com", bobId to "bob@example.com", carolId to null),
+                client.emails(carol, space.id),
+            )
+        }
 }

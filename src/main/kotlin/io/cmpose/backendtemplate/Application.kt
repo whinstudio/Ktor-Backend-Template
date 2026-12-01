@@ -77,13 +77,14 @@ fun Application.module(deps: AppDeps) {
     val skew = config.jwtClockSkewSeconds
     // cmpose:sharing-off: val users = deps.db?.let { UserRepository(it, skew) }
     val users = deps.db?.let { db -> UserRepository(db, skew, onCreated = { SpaceRepository(db).personalSpace(it) }) }
-    val files = deps.db?.let { FileRepository(it, config.maxStorageBytesPerUser) }
+    val files = deps.db?.let { FileRepository(it, config.maxStorageBytesPerUser, config.maxFilesPerUser) }
     if (files != null && config.orphanSweepIntervalMinutes > 0) {
         val sweeper = OrphanSweeper(deps.fileStore, files, config.orphanSweepMinAgeMinutes.minutes.inWholeMilliseconds)
         launchOrphanSweeps(config.orphanSweepIntervalMinutes.minutes) { sweeper.sweep() }
     }
     // cmpose:sample
-    val items = deps.db?.let(::ItemRepository)
+    // cmpose:sharing-off: val items = deps.db?.let { ItemRepository(it, config.maxItemsPerUser) }
+    val items = deps.db?.let { ItemRepository(it, config.maxItemsPerSpace) }
     // /cmpose:sample
     if (users != null) {
         val verifier = FirebaseTokenVerifier(

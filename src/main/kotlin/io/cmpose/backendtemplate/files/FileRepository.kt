@@ -15,6 +15,7 @@ import org.jetbrains.exposed.sql.ReferenceOption
 import org.jetbrains.exposed.sql.ResultRow
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.Table
+import org.jetbrains.exposed.sql.count
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.selectAll
@@ -53,14 +54,19 @@ data class StoredFile(
 
 // cmpose:sharing-off: /** File rows; every lookup takes the caller: another user's file is not found. */
 /** File rows. Lookups check nothing: callers check the caller's role in the file's space first (`requireRole`). */
-class FileRepository(private val db: Database, private val maxStorageBytesPerUser: Long = 0) {
+class FileRepository(
+    private val db: Database,
+    private val maxStorageBytesPerUser: Long = 0,
+    private val maxFilesPerUser: Int = 0,
+) {
     /**
-     * Adds the row, or throws a 409 `QUOTA_EXCEEDED` (`storage`) when it would take its user past the quota. A 404 when
-     * the row it points at was deleted after the caller's role was checked: the foreign key refuses the insert.
+     * Adds the row, or throws a 409 `QUOTA_EXCEEDED` when it would take its user past a quota: `files` for the count,
+     * `storage` for the bytes. A 404 when the row it points at was deleted after the caller's role was checked: the
+     * foreign key refuses the insert.
      */
     fun add(file: StoredFile) {
         transaction(db) {
-            if (maxStorageBytesPerUser > 0) checkStorage(file)
+            if (maxStorageBytesPerUser > 0 || maxFilesPerUser > 0) checkQuotas(file)
             try {
                 insert(file)
             } catch (e: SQLException) {
@@ -85,10 +91,11 @@ class FileRepository(private val db: Database, private val maxStorageBytesPerUse
     }
 
     /**
-     * Refuses [file] when its user's stored bytes plus its own would pass [maxStorageBytesPerUser]. That user's row is
-     * locked first ([lockUser]), so two uploads cannot both pass on the same total.
+     * Refuses [file] when its user already has [maxFilesPerUser] files, or when their stored bytes plus its own would
+     * pass [maxStorageBytesPerUser]; `0` turns either off. That user's row is locked first ([lockUser]), so two uploads
+     * cannot both pass on the same count or total.
      */
-    private fun checkStorage(file: StoredFile) {
+    private fun checkQuotas(file: StoredFile) {
         // cmpose:sharing
         // The space's owner pays, whoever uploaded (an editor's file counts against them), over every space they own.
         // A space deleted since the caller's role was checked is a 404, not a 500.
@@ -98,12 +105,16 @@ class FileRepository(private val db: Database, private val maxStorageBytesPerUse
         val charged = space?.get(Spaces.ownerId) ?: notFound()
         lockUser(charged)
         val total = StoredFiles.size.sum()
-        // cmpose:sharing-off: val used = StoredFiles.select(total)
-        val used = StoredFiles.join(Spaces, JoinType.INNER, StoredFiles.spaceId, Spaces.id).select(total)
+        val count = StoredFiles.id.count()
+        // cmpose:sharing-off: val used = StoredFiles.select(total, count)
+        val used = StoredFiles.join(Spaces, JoinType.INNER, StoredFiles.spaceId, Spaces.id).select(total, count)
             // cmpose:sharing-off: .where { StoredFiles.ownerId eq charged }
             .where { Spaces.ownerId eq charged }
-            .single()[total] ?: 0L
-        if (used + file.size > maxStorageBytesPerUser) quotaExceeded(Quota.STORAGE)
+            .single()
+        if (maxFilesPerUser > 0 && used[count] >= maxFilesPerUser) quotaExceeded(Quota.FILES)
+        if (maxStorageBytesPerUser > 0 && (used[total] ?: 0L) + file.size > maxStorageBytesPerUser) {
+            quotaExceeded(Quota.STORAGE)
+        }
     }
 
     // cmpose:sharing-off: /** The file [id] if [owner] owns it, else null. */

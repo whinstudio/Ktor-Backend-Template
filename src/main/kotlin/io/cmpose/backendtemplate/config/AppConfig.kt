@@ -16,6 +16,10 @@ private const val DEFAULT_MAX_CONCURRENT_UPLOADS = 4
 private const val DEFAULT_MAX_CONCURRENT_DOWNLOADS = 8
 private const val DEFAULT_MAX_CONCURRENT_JSON_BODIES = 16
 private const val DEFAULT_MAX_STORAGE_BYTES_PER_USER = 104_857_600L
+private const val DEFAULT_MAX_FILES_PER_USER = 10_000
+// cmpose:sample
+private const val DEFAULT_MAX_ITEMS = 10_000
+// /cmpose:sample
 private const val DEFAULT_ORPHAN_SWEEP_INTERVAL_MINUTES = 60L
 private const val DEFAULT_ORPHAN_SWEEP_MIN_AGE_MINUTES = 60L
 // cmpose:sharing
@@ -23,7 +27,7 @@ private const val DEFAULT_INVITE_TTL_DAYS = 7
 private const val DEFAULT_MAX_SPACES_PER_USER = 20
 private const val DEFAULT_MAX_MEMBERS_PER_SPACE = 50
 private const val DEFAULT_MAX_PENDING_INVITES_PER_SPACE = 20
-private val DEFAULT_MEMBER_EMAILS_VISIBLE_TO = MemberEmailVisibility.MEMBERS
+private val DEFAULT_MEMBER_EMAILS_VISIBLE_TO = MemberEmailVisibility.OWNERS
 // /cmpose:sharing
 private const val DEFAULT_JWT_CLOCK_SKEW_SECONDS = 60L
 private const val DEFAULT_ALLOWED_SIGN_IN_PROVIDERS = "password,google.com,apple.com"
@@ -36,10 +40,10 @@ private const val DEFAULT_APP_VERSION = "dev"
 // cmpose:sharing
 /** Who sees other members' emails in a members list (`MEMBER_EMAILS_VISIBLE_TO`); each member always sees their own. */
 enum class MemberEmailVisibility(val wire: String) {
-    /** Every member of the space (the default). */
+    /** Every member of the space. */
     MEMBERS("members"),
 
-    /** The space's OWNERs only. */
+    /** The space's OWNERs only (the default). */
     OWNERS("owners"),
     ;
 
@@ -74,6 +78,12 @@ data class AppConfig(
     val minClientVersion: String?,
     // Quotas: 0 turns one off.
     val maxStorageBytesPerUser: Long,
+    val maxFilesPerUser: Int,
+    // cmpose:sample
+    // The sample feature's items.
+    // cmpose:sharing-off: val maxItemsPerUser: Int,
+    val maxItemsPerSpace: Int,
+    // /cmpose:sample
     // cmpose:sharing
     val inviteTtlDays: Int,
     val maxSpacesPerUser: Int,
@@ -99,6 +109,11 @@ data class AppConfig(
             "orphanSweepIntervalMinutes=$orphanSweepIntervalMinutes, " +
             "orphanSweepMinAgeMinutes=$orphanSweepMinAgeMinutes, " +
             "minClientVersion=$minClientVersion, maxStorageBytesPerUser=$maxStorageBytesPerUser, " +
+            "maxFilesPerUser=$maxFilesPerUser, " +
+            // cmpose:sample
+            // cmpose:sharing-off: "maxItemsPerUser=$maxItemsPerUser, " +
+            "maxItemsPerSpace=$maxItemsPerSpace, " +
+            // /cmpose:sample
             // cmpose:sharing
             "inviteTtlDays=$inviteTtlDays, maxSpacesPerUser=$maxSpacesPerUser, " +
             "maxMembersPerSpace=$maxMembersPerSpace, maxPendingInvitesPerSpace=$maxPendingInvitesPerSpace, " +
@@ -139,6 +154,13 @@ data class AppConfig(
                     minClientVersion = optional("MIN_CLIENT_VERSION") { ClientVersion.parse(it) != null },
                     maxStorageBytesPerUser =
                     long("MAX_STORAGE_BYTES_PER_USER", DEFAULT_MAX_STORAGE_BYTES_PER_USER, 0L..Long.MAX_VALUE),
+                    maxFilesPerUser = int("MAX_FILES_PER_USER", DEFAULT_MAX_FILES_PER_USER, 0..Int.MAX_VALUE),
+                    // cmpose:sample
+                    // cmpose:sharing-off: maxItemsPerUser =
+                    maxItemsPerSpace =
+                    // cmpose:sharing-off: int("MAX_ITEMS_PER_USER", DEFAULT_MAX_ITEMS, 0..Int.MAX_VALUE),
+                    int("MAX_ITEMS_PER_SPACE", DEFAULT_MAX_ITEMS, 0..Int.MAX_VALUE),
+                    // /cmpose:sample
                     // cmpose:sharing
                     inviteTtlDays = int("INVITE_TTL_DAYS", DEFAULT_INVITE_TTL_DAYS),
                     maxSpacesPerUser = int("MAX_SPACES_PER_USER", DEFAULT_MAX_SPACES_PER_USER, 0..Int.MAX_VALUE),

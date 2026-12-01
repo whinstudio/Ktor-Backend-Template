@@ -20,6 +20,11 @@ class AppConfigTest {
     )
     private val quotaVars = listOf(
         "MAX_STORAGE_BYTES_PER_USER",
+        "MAX_FILES_PER_USER",
+        // cmpose:sample
+        // cmpose:sharing-off: "MAX_ITEMS_PER_USER",
+        "MAX_ITEMS_PER_SPACE",
+        // /cmpose:sample
         // cmpose:sharing
         "MAX_SPACES_PER_USER",
         "MAX_MEMBERS_PER_SPACE",
@@ -76,6 +81,11 @@ class AppConfigTest {
     fun quotaDefaults() {
         val config = AppConfig.fromEnv(required)
         assertEquals(104_857_600L, config.maxStorageBytesPerUser)
+        assertEquals(10_000, config.maxFilesPerUser)
+        // cmpose:sample
+        // cmpose:sharing-off: assertEquals(10_000, config.maxItemsPerUser)
+        assertEquals(10_000, config.maxItemsPerSpace)
+        // /cmpose:sample
         // cmpose:sharing
         assertEquals(20, config.maxSpacesPerUser)
         assertEquals(50, config.maxMembersPerSpace)
@@ -87,6 +97,11 @@ class AppConfigTest {
     fun zeroTurnsAQuotaOff() {
         val config = AppConfig.fromEnv(required + quotaVars.associateWith { "0" })
         assertEquals(0L, config.maxStorageBytesPerUser)
+        assertEquals(0, config.maxFilesPerUser)
+        // cmpose:sample
+        // cmpose:sharing-off: assertEquals(0, config.maxItemsPerUser)
+        assertEquals(0, config.maxItemsPerSpace)
+        // /cmpose:sample
         // cmpose:sharing
         assertEquals(0, config.maxSpacesPerUser)
         assertEquals(0, config.maxMembersPerSpace)
@@ -103,6 +118,35 @@ class AppConfigTest {
             assertEquals(quotaVars, error.invalid, "value $value")
         }
     }
+
+    @Test
+    fun explicitCountQuotasWin() {
+        val config = AppConfig.fromEnv(
+            required + mapOf(
+                "MAX_FILES_PER_USER" to "2",
+                // cmpose:sample
+                // cmpose:sharing-off: "MAX_ITEMS_PER_USER" to "3",
+                "MAX_ITEMS_PER_SPACE" to "3",
+                // /cmpose:sample
+            )
+        )
+        assertEquals(2, config.maxFilesPerUser)
+        // cmpose:sample
+        // cmpose:sharing-off: assertEquals(3, config.maxItemsPerUser)
+        assertEquals(3, config.maxItemsPerSpace)
+        // /cmpose:sample
+    }
+
+    @Test
+    fun badFileCountQuotaIsReportedByName() =
+        assertReportedByName("MAX_FILES_PER_USER", "-1", "1.5", "99999999999", "many")
+
+    // cmpose:sample
+    @Test
+    fun badItemCountQuotaIsReportedByName() =
+        // cmpose:sharing-off: assertReportedByName("MAX_ITEMS_PER_USER", "-1", "1.5", "99999999999", "many")
+        assertReportedByName("MAX_ITEMS_PER_SPACE", "-1", "1.5", "99999999999", "many")
+    // /cmpose:sample
 
     @Test
     fun orphanSweepDefaultsAndOffSwitch() {
@@ -123,9 +167,11 @@ class AppConfigTest {
     // cmpose:sharing
     @Test
     fun memberEmailVisibility() {
-        assertEquals(MemberEmailVisibility.MEMBERS, AppConfig.fromEnv(required).memberEmailsVisibleTo)
+        assertEquals(MemberEmailVisibility.OWNERS, AppConfig.fromEnv(required).memberEmailsVisibleTo)
         val owners = AppConfig.fromEnv(required + ("MEMBER_EMAILS_VISIBLE_TO" to "owners"))
         assertEquals(MemberEmailVisibility.OWNERS, owners.memberEmailsVisibleTo)
+        val members = AppConfig.fromEnv(required + ("MEMBER_EMAILS_VISIBLE_TO" to "members"))
+        assertEquals(MemberEmailVisibility.MEMBERS, members.memberEmailsVisibleTo)
     }
 
     @Test

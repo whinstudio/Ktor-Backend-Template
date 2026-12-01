@@ -1,5 +1,9 @@
 package io.cmpose.backendtemplate.feature.sample
 
+import io.cmpose.backendtemplate.plugins.Quota
+import io.cmpose.backendtemplate.plugins.quotaExceeded
+// cmpose:sharing-off: import io.cmpose.backendtemplate.users.lockUser
+import io.cmpose.backendtemplate.sharing.lockSpace
 import io.cmpose.backendtemplate.users.UserId
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.Op
@@ -19,7 +23,8 @@ import java.util.UUID
 
 // cmpose:sharing-off: /** Item rows; every query filters on the caller: another user's item is not found. */
 /** Item rows. Nothing here takes a [UserId] or checks one: callers check the role in the space (`requireRole`). */
-class ItemRepository(private val db: Database) {
+// cmpose:sharing-off: class ItemRepository(private val db: Database, private val maxItemsPerUser: Int = 0) {
+class ItemRepository(private val db: Database, private val maxItemsPerSpace: Int = 0) {
     // cmpose:sharing-off: /** Up to [limit] of [owner]'s items, newest first, after [after] (null: from the start). */
     /** Up to [limit] items of [spaceId], newest first, starting after [after] (from the start when null). */
     // cmpose:sharing-off: fun list(owner: UserId, limit: Int, after: ItemCursor?): List<Item> = transaction(db) {
@@ -32,9 +37,13 @@ class ItemRepository(private val db: Database) {
             .map { it.toItem() }
     }
 
+    // cmpose:sharing-off: /** Adds [item]; a 409 `QUOTA_EXCEEDED` (`items`) when [owner] has [maxItemsPerUser]. */
+    /** Adds [item]; a 409 `QUOTA_EXCEEDED` (`items`) when its space has [maxItemsPerSpace] items. */
     // cmpose:sharing-off: fun add(item: Item, owner: UserId) {
     fun add(item: Item) {
         transaction(db) {
+            // cmpose:sharing-off: if (maxItemsPerUser > 0) checkQuota(owner)
+            if (maxItemsPerSpace > 0) checkQuota(item.spaceId)
             Items.insert {
                 it[id] = item.id
                 // cmpose:sharing-off: it[ownerId] = owner.value
@@ -46,6 +55,18 @@ class ItemRepository(private val db: Database) {
                 it[updatedAt] = item.updatedAt
             }
         }
+    }
+
+    // cmpose:sharing-off: /** Locks [owner]'s row ([lockUser]), then counts: two adds cannot pass on one count. */
+    /** Locks the space's row ([lockSpace]) and counts its items, so two adds cannot both pass on the same count. */
+    // cmpose:sharing-off: private fun checkQuota(owner: UserId) {
+    private fun checkQuota(spaceId: UUID) {
+        // cmpose:sharing-off: lockUser(owner.value)
+        lockSpace(spaceId)
+        // cmpose:sharing-off: val count = Items.selectAll().where { Items.ownerId eq owner.value }.count()
+        val count = Items.selectAll().where { Items.spaceId eq spaceId }.count()
+        // cmpose:sharing-off: if (count >= maxItemsPerUser) quotaExceeded(Quota.ITEMS)
+        if (count >= maxItemsPerSpace) quotaExceeded(Quota.ITEMS)
     }
 
     // cmpose:sharing-off: /** The item [id] if [owner] owns it, else null. */

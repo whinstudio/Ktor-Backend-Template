@@ -41,6 +41,14 @@ for file in "$dockerfile" "$nginx" "$nginx_limits" "$sql" "$env_example" deploy/
     [ -f "$file" ] || fail "$file is missing"
 done
 
+# The wrapper verifies the Gradle distribution it downloads.
+wrapper=gradle/wrapper/gradle-wrapper.properties
+if [ -f "$wrapper" ]; then
+    has_re "$wrapper" '^distributionSha256Sum=[0-9a-f]{64}$' "needs a distributionSha256Sum line"
+else
+    fail "$wrapper is missing"
+fi
+
 if [ -f "$dockerfile" ]; then
     has_re "$dockerfile" '^USER 10001$' "needs a 'USER 10001' line"
     lacks_re "$dockerfile" '^[[:space:]]*HEALTHCHECK' "must not have a HEALTHCHECK (compose owns it)"
@@ -119,8 +127,10 @@ fi
 
 if [ -f "$env_example" ]; then
     # Every variable AppConfig reads (so the sharing-off variant drops INVITE_TTL_DAYS with the code), plus JAVA_OPTS.
+    # A cmpose:<option>-off line holds another variant's code: that variant's own run checks it.
     config_file="$(find src/main/kotlin -name AppConfig.kt | head -n 1)"
-    vars="$(grep -oE '(required|optional|int|long|list)\("[A-Z][A-Z0-9_]*"' "$config_file" | sed -E 's/.*\("([A-Z0-9_]+)"/\1/' | sort -u)"
+    vars="$(grep -vE 'cmpose:[a-z]+-off:' "$config_file" | grep -oE '(required|optional|int|long|list)\("[A-Z][A-Z0-9_]*"' |
+        sed -E 's/.*\("([A-Z0-9_]+)"/\1/' | sort -u)"
     [ -n "$vars" ] || fail "$config_file: no environment variables found"
     for var in $vars JAVA_OPTS; do
         grep -qE "^(# )?$var=" "$env_example" || fail "$env_example: $var is not listed"

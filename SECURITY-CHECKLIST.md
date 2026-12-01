@@ -63,8 +63,8 @@ The sample feature (`feature/sample`, `V3__sample.sql` and its tests) follows ev
    (`DELETE /api/v1/spaces/{id}/invites/{inviteId}`). The list never shows a token or its hash; the token is shown
    once, when the invite is created. The revoke's log line names no invite, space or token. The revoke runs under
    `rateLimit(SENSITIVE_LIMIT)`; the list is a read, like the members list, and only the global limit counts it.
-1. The members list shows each member's verified email to every member, or with `MEMBER_EMAILS_VISIBLE_TO=owners` to
-   the space's owners only (each member always sees their own: `withEmailsFor`). A new response that shows another
+1. The members list shows other members' verified emails to the space's owners only, or with
+   `MEMBER_EMAILS_VISIBLE_TO=members` to every member (each member always sees their own: `withEmailsFor`). A new response that shows another
    member's email follows the same setting.
 <!-- /cmpose:sharing -->
 1. Schema changes are new Flyway migrations (`V<n>__<name>.sql`); never edit one that has run anywhere.
@@ -99,6 +99,11 @@ The sample feature (`feature/sample`, `V3__sample.sql` and its tests) follows ev
    `forUpdate(ForUpdateOption.PostgreSQL.ForNoKeyUpdate)`, count, then insert) and fails with `quotaExceeded(...)`.
    A plain `FOR UPDATE` would block the key-share lock a foreign-key check takes on that row and can deadlock two
    writes that point at each other's locked row.
+1. A record type users can keep adding to gets a count quota in `AppConfig` (`0` turns it off), checked as above,
+   as files have (`MAX_FILES_PER_USER`).
+<!-- cmpose:sample -->
+1. The sample feature's items have one too (`ItemRepository.add`): copy it for a new record type.
+<!-- /cmpose:sample -->
 1. Nothing changes state on a GET. The API authenticates with bearer tokens, not cookies, so CSRF does not apply; a
    feature that adds cookie sign-in adds CSRF protection with it.
 

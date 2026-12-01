@@ -16,8 +16,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CorsTest {
-    private suspend fun ApplicationTestBuilder.preflight(origin: String, method: String = "GET"): HttpResponse =
-        client.options("/health") {
+    private suspend fun ApplicationTestBuilder.preflight(
+        origin: String,
+        method: String = "GET",
+        path: String = "/health",
+    ): HttpResponse =
+        client.options(path) {
             header(HttpHeaders.Origin, origin)
             header(HttpHeaders.AccessControlRequestMethod, method)
             header(HttpHeaders.AccessControlRequestHeaders, "authorization")
@@ -45,6 +49,15 @@ class CorsTest {
         assertNull(simple.headers[HttpHeaders.AccessControlAllowCredentials])
         assertTrue(simple.headers[HttpHeaders.AccessControlExposeHeaders]!!.contains("X-App-Version"))
         assertTrue(simple.headers[HttpHeaders.AccessControlExposeHeaders]!!.contains(HttpHeaders.RetryAfter))
+    }
+
+    @Test
+    fun allowedOriginPassesPreflightForProfilePut() = testApplication {
+        application { module(testDeps(config = testConfig().copy(corsAllowedOrigins = listOf("https://a.test")))) }
+        val response = preflight("https://a.test", method = "PUT", path = "/api/v1/me/profile")
+        assertTrue(response.status.isSuccess(), response.status.toString())
+        assertEquals("https://a.test", response.headers[HttpHeaders.AccessControlAllowOrigin])
+        assertTrue(response.headers[HttpHeaders.AccessControlAllowMethods]!!.contains("PUT"))
     }
 
     @Test

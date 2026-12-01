@@ -8,6 +8,7 @@ import io.cmpose.backendtemplate.files.removeFiles
 import io.cmpose.backendtemplate.plugins.FieldError
 import io.cmpose.backendtemplate.plugins.SENSITIVE_LIMIT
 import io.cmpose.backendtemplate.plugins.badRequest
+import io.cmpose.backendtemplate.plugins.hasControlCharacters
 import io.cmpose.backendtemplate.plugins.notFound
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.log
@@ -26,13 +27,16 @@ import kotlinx.serialization.Serializable
 data class SpaceDraft(val name: String)
 
 /**
- * [name] trimmed, or 400 when it is blank or longer than [MAX_SPACE_NAME]; the error's `fields` names [field], the
- * body's own field (`name` here, `personalSpaceName` in the profile).
+ * [name] trimmed, or 400 when it is blank, longer than [MAX_SPACE_NAME] or holds a control character; the error's
+ * `fields` names [field], the body's own field (`name` here, `personalSpaceName` in the profile).
  */
 internal fun spaceName(name: String, field: String = "name"): String {
     val trimmed = name.trim()
     if (trimmed.isEmpty() || trimmed.length > MAX_SPACE_NAME) {
         badRequest("Invalid name", listOf(FieldError(field, "must be 1 to $MAX_SPACE_NAME characters")))
+    }
+    if (trimmed.hasControlCharacters()) {
+        badRequest("Invalid name", listOf(FieldError(field, "must not contain control characters")))
     }
     return trimmed
 }

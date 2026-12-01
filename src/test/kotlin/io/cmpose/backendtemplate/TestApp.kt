@@ -30,12 +30,18 @@ fun testConfig(appVersion: String = "test-1") = AppConfig(
     minClientVersion = null,
     // Quotas off (0); a quota test turns its own on with copy(...).
     maxStorageBytesPerUser = 0L,
+    maxFilesPerUser = 0,
+    // cmpose:sample
+    // cmpose:sharing-off: maxItemsPerUser = 0,
+    maxItemsPerSpace = 0,
+    // /cmpose:sample
     // cmpose:sharing
     inviteTtlDays = 7,
     maxSpacesPerUser = 0,
     maxMembersPerSpace = 0,
     maxPendingInvitesPerSpace = 0,
-    memberEmailsVisibleTo = MemberEmailVisibility.MEMBERS,
+    // The default, as AppConfig.fromEnv reads it; a test of the other value sets it with copy(...).
+    memberEmailsVisibleTo = MemberEmailVisibility.OWNERS,
     // /cmpose:sharing
     publicBaseUrl = null,
     jwtClockSkewSeconds = 60L,

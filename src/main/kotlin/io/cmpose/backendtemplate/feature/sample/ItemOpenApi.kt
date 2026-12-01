@@ -13,6 +13,7 @@ import io.cmpose.backendtemplate.openapi.schema
 import io.cmpose.backendtemplate.openapi.string
 import io.cmpose.backendtemplate.openapi.uuid
 import io.ktor.http.HttpStatusCode.Companion.BadRequest
+import io.ktor.http.HttpStatusCode.Companion.Conflict
 import io.ktor.http.HttpStatusCode.Companion.Created
 import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
@@ -64,7 +65,7 @@ internal fun JsonObjectBuilder.itemPaths() {
         })
         put("post", operation("Creates an item", jsonBody(schema("ItemDraft"))) {
             returns(Created, "Created", schema("Item"))
-            fails(BadRequest, Unauthorized)
+            fails(BadRequest, Unauthorized, Conflict)
             // cmpose:sharing
             fails(NotFound)
             // /cmpose:sharing

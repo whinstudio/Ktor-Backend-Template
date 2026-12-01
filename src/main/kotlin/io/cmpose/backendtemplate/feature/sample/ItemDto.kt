@@ -1,6 +1,7 @@
 package io.cmpose.backendtemplate.feature.sample
 
 import io.cmpose.backendtemplate.plugins.FieldError
+import io.cmpose.backendtemplate.plugins.hasControlCharacters
 import kotlinx.serialization.Serializable
 import java.util.Base64
 import java.util.UUID
@@ -78,11 +79,18 @@ data class Item(
 
 private fun String.characters() = codePointCount(0, length)
 
-/** Every field of an item that breaks a rule; [title] is the trimmed one. Empty when the item is valid. */
+/**
+ * Every field of an item that breaks a rule; [title] is the trimmed one. Empty when the item is valid. The title is one
+ * line; the note may hold tabs and line breaks, no other control characters.
+ */
 fun itemErrors(title: String, note: String?, dueDate: Long?): List<FieldError> = buildList {
     if (title.isEmpty()) add(FieldError("title", "required"))
     if (title.characters() > MAX_TITLE) add(FieldError("title", "at most $MAX_TITLE characters"))
+    if (title.hasControlCharacters()) add(FieldError("title", "must not contain control characters"))
     if (note != null && note.characters() > MAX_NOTE) add(FieldError("note", "at most $MAX_NOTE characters"))
+    if (note != null && note.hasControlCharacters(allowLineBreaks = true)) {
+        add(FieldError("note", "must not contain control characters other than tab and line breaks"))
+    }
     if (dueDate != null && dueDate < 0) add(FieldError("dueDate", "must not be negative"))
 }
 

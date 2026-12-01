@@ -49,9 +49,9 @@ dependencies {
 
 tasks.test { useJUnitPlatform() }
 
-// `./gradlew dependencyCheckAnalyze` (CI, needs an NVD API key): fails on a known vulnerability with CVSS >= 9.
+// `./gradlew dependencyCheckAnalyze` (CI, needs an NVD API key): fails on a known vulnerability with CVSS >= 7.
 dependencyCheck {
-    failBuildOnCVSS = 9f
+    failBuildOnCVSS = 7f
     scanConfigurations = listOf("runtimeClasspath")
     nvd { apiKey = System.getenv("NVD_API_KEY").orEmpty() }
 }

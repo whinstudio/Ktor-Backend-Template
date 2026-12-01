@@ -39,7 +39,8 @@ object TestKeys {
      * [signWith]), `none` (unsigned) or `HS256` (an HMAC secret, the classic key-confusion attempt). An [email] comes
      * with `email_verified` set to [emailVerified]. A non-null [signInProvider] is written as the `firebase` claim's
      * `sign_in_provider`; null leaves the `firebase` claim out. [authTime] is the `auth_time` claim (epoch seconds), by
-     * default the token's issue time.
+     * default the token's issue time. [extraAudiences] are written to `aud` after [aud]; [withExpiry] and
+     * [withIssuedAt] false leave out `exp` and `iat`.
      */
     fun token(
         sub: String = "u1",
@@ -53,6 +54,9 @@ object TestKeys {
         signWith: PrivateKey = keyPair.private,
         signInProvider: String? = "password",
         authTime: Long? = null,
+        extraAudiences: List<String> = emptyList(),
+        withExpiry: Boolean = true,
+        withIssuedAt: Boolean = true,
     ): String {
         val now = System.currentTimeMillis()
         val algorithm = when (alg) {
@@ -64,11 +68,11 @@ object TestKeys {
         return JWT.create()
             .withKeyId(kid)
             .withIssuer(iss ?: "https://securetoken.google.com/$PROJECT_ID")
-            .withAudience(aud)
+            .withAudience(aud, *extraAudiences.toTypedArray())
             .withSubject(sub)
-            .withIssuedAt(Date(now - 1_000))
+            .apply { if (withIssuedAt) withIssuedAt(Date(now - 1_000)) }
             .withClaim("auth_time", authTime ?: ((now - 1_000) / 1_000))
-            .withExpiresAt(Date(now + expiresInSec * 1_000))
+            .apply { if (withExpiry) withExpiresAt(Date(now + expiresInSec * 1_000)) }
             .apply { if (email != null) withClaim("email", email).withClaim("email_verified", emailVerified) }
             .apply { if (signInProvider != null) withClaim("firebase", mapOf("sign_in_provider" to signInProvider)) }
             .sign(algorithm)

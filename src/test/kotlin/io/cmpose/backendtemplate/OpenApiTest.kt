@@ -1,6 +1,7 @@
 package io.cmpose.backendtemplate
 
 import io.cmpose.backendtemplate.openapi.OpenApi
+import io.cmpose.backendtemplate.plugins.Quota
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -71,6 +72,11 @@ class OpenApiTest {
         assertEquals(JsonPrimitive("array"), schema["type"])
         assertEquals(JsonPrimitive(20), schema["maxItems"])
     }
+
+    @Test
+    fun theItemCreateDeclaresTheQuotaAnswer() {
+        assertAnswers("/items", "post", 409)
+    }
     // /cmpose:sample
 
     @Test
@@ -126,6 +132,8 @@ class OpenApiTest {
         val detail = OpenApi.document(null).schema("Error")["properties"]!!.jsonObject["error"]!!.jsonObject
         val quota = detail["properties"]!!.jsonObject["quota"]!!.jsonObject
         assertEquals(JsonPrimitive("string"), quota["type"])
+        val description = quota["description"]!!.jsonPrimitive.content
+        Quota.entries.forEach { assertTrue(it.wire in description, description) }
     }
 
     @Test
