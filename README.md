@@ -30,7 +30,7 @@ One sample feature shows the shape to copy.
 | `src/main/kotlin/.../openapi` | the API description, served at `/api/v1/openapi.json` |
 | `src/main/resources/db/migration` | Flyway migrations |
 | `src/local/kotlin` | the local runner (embedded PostgreSQL); not in the release jar |
-| `deploy/` | Dockerfile, compose fragment, nginx location, database script, `.env.example` |
+| `deploy/` | Dockerfile, compose fragment, nginx location and its limit zones, database script, `.env.example` |
 
 ## Run it locally
 
@@ -65,9 +65,11 @@ and the tests.
 
   Codes: `BAD_REQUEST`, `UNAUTHORIZED`, `ACCOUNT_DELETED` (401, see below), `NOT_FOUND`, `METHOD_NOT_ALLOWED`,
   `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `CLIENT_UPGRADE_REQUIRED`, `RATE_LIMITED`, `INTERNAL`,
-  `AUTH_UNAVAILABLE`, `UPLOADS_BUSY`, `DOWNLOADS_BUSY`, `QUOTA_EXCEEDED` (409, with `quota` naming the limit reached:
-  `storage`). A 500 carries no detail beyond the request id; its log line names the exception classes and their stack
-  frames, never their messages. To send such errors to Sentry or OpenTelemetry as well, pass an `ErrorReporter`
+  `AUTH_UNAVAILABLE`, `REQUESTS_BUSY`, `UPLOADS_BUSY`, `DOWNLOADS_BUSY` (503 with `Retry-After`: more JSON bodies,
+  uploads or downloads at once than `MAX_CONCURRENT_JSON_BODIES`, `MAX_CONCURRENT_UPLOADS` or
+  `MAX_CONCURRENT_DOWNLOADS`), `QUOTA_EXCEEDED` (409, with `quota` naming the limit reached: `storage`). A 500
+  carries no detail beyond the request id; its log line names the exception classes and their stack frames, never
+  their messages. To send such errors to Sentry or OpenTelemetry as well, pass an `ErrorReporter`
   (`plugins/ErrorReporter.kt`) as `AppDeps.errorReporter`; it gets the whole exception and must scrub its messages.
   <!-- cmpose:sharing -->
   With sharing also: `LAST_OWNER` (409, a space needs at least one owner), and on accepting an invite `INVITE_USED`

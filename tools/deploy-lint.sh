@@ -34,9 +34,10 @@ prefix="$(echo "$db" | tr '[:lower:]' '[:upper:]')"
 
 dockerfile=deploy/Dockerfile
 nginx="deploy/nginx/$app.conf"
+nginx_limits="deploy/nginx/$app-limits.conf"
 sql="deploy/sql/create-$app.sql"
 env_example=deploy/.env.example
-for file in "$dockerfile" "$nginx" "$sql" "$env_example" deploy/README.md .github/workflows/ci.yml; do
+for file in "$dockerfile" "$nginx" "$nginx_limits" "$sql" "$env_example" deploy/README.md .github/workflows/ci.yml; do
     [ -f "$file" ] || fail "$file is missing"
 done
 
@@ -47,6 +48,9 @@ if [ -f "$dockerfile" ]; then
     unpinned="$(grep -iE '^[[:space:]]*FROM[[:space:]]' "$dockerfile" \
         | grep -viE '^FROM [^[:space:]@:]+:[^[:space:]@]+@sha256:[0-9a-f]{64}( AS [[:alnum:]_.-]+)?$' || true)"
     [ -z "$unpinned" ] || fail "$dockerfile: every FROM pins its image by digest (<image>:<tag>@sha256:…)"
+    # The process exits on OutOfMemoryError, so the restart policy brings it back instead of a half-working JVM.
+    has_re "$dockerfile" '^ENV JAVA_OPTS=.*-XX:\+ExitOnOutOfMemoryError' \
+        "ENV JAVA_OPTS needs -XX:+ExitOnOutOfMemoryError"
 fi
 
 has "$compose" "mem_limit: \${${prefix}_MEM_LIMIT:-512m}" "needs mem_limit: \${${prefix}_MEM_LIMIT:-512m}"
@@ -86,6 +90,15 @@ if [ -f "$nginx" ]; then
     has "$nginx" "location /$app/" "needs location /$app/"
     has_re "$nginx" 'client_max_body_size' "needs client_max_body_size"
     lacks_re "$nginx" 'server[[:space:]]*\{' "must not contain a server block"
+    has_re "$nginx" '^[[:space:]]*limit_req[[:space:]]+zone=' "needs limit_req"
+    has_re "$nginx" '^[[:space:]]*limit_conn[[:space:]]+' "needs limit_conn"
+fi
+# The zones are http-context directives, so they live in their own file that nginx loads in its http block.
+if [ -f "$nginx_limits" ]; then
+    has_re "$nginx_limits" '^[[:space:]]*limit_req_zone[[:space:]]' "needs a limit_req_zone"
+    has_re "$nginx_limits" '^[[:space:]]*limit_conn_zone[[:space:]]' "needs a limit_conn_zone"
+    ! grep -vE '^[[:space:]]*#' "$nginx_limits" | grep -qE '(^|[[:space:]])(server|location)([[:space:]]|\{)' \
+        || fail "$nginx_limits: must not contain server or location blocks"
 fi
 
 if [ -f "$sql" ]; then
@@ -117,6 +130,7 @@ if [ -f "$env_example" ]; then
         echo "$vars JAVA_OPTS" | tr ' ' '\n' | grep -qx "$name" || fail "$env_example: $name is not read by the app"
     done < <(grep -E '^[A-Z][A-Z0-9_]*=' "$env_example")
     has "$env_example" "${prefix}_MEM_LIMIT" "needs the ${prefix}_MEM_LIMIT note"
+    has_re "$env_example" '^JAVA_OPTS=.*-XX:\+ExitOnOutOfMemoryError' "JAVA_OPTS needs -XX:+ExitOnOutOfMemoryError"
     # Secrets hold placeholders only.
     has_re "$env_example" '^DATABASE_PASSWORD=(change-me)?$' "DATABASE_PASSWORD must be empty or change-me"
     has_re "$env_example" '^FIREBASE_PROJECT_ID=your-firebase-project-id$' "FIREBASE_PROJECT_ID must be the placeholder"

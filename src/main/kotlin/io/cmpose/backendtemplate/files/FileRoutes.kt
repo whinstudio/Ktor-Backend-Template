@@ -4,6 +4,7 @@ package io.cmpose.backendtemplate.files
 
 import io.cmpose.backendtemplate.auth.requireUser
 import io.cmpose.backendtemplate.plugins.ApiException
+import io.cmpose.backendtemplate.plugins.BUSY_RETRY_SECONDS
 import io.cmpose.backendtemplate.plugins.BodyTooLargeKey
 import io.cmpose.backendtemplate.plugins.FieldError
 import io.cmpose.backendtemplate.plugins.SENSITIVE_LIMIT
@@ -38,7 +39,6 @@ import java.io.IOException
 import java.util.UUID
 
 private const val FILE_FIELD = "file"
-private const val BUSY_RETRY_SECONDS = 5
 
 // cmpose:sharing
 private const val SPACE_FIELD = "spaceId"

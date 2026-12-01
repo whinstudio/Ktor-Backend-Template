@@ -10,10 +10,11 @@ private const val MAX_PORT = 65_535
 private const val DEFAULT_TRUSTED_PROXIES = "172.16.0.0/12"
 private const val DEFAULT_RATE_LIMIT_PER_MINUTE = 120
 private const val DEFAULT_RATE_LIMIT_SENSITIVE_PER_MINUTE = 10
-private const val DEFAULT_MAX_JSON_BYTES = 1_048_576L
+private const val DEFAULT_MAX_JSON_BYTES = 65_536L
 private const val DEFAULT_MAX_UPLOAD_BYTES = 10_485_760L
 private const val DEFAULT_MAX_CONCURRENT_UPLOADS = 4
 private const val DEFAULT_MAX_CONCURRENT_DOWNLOADS = 8
+private const val DEFAULT_MAX_CONCURRENT_JSON_BODIES = 16
 private const val DEFAULT_MAX_STORAGE_BYTES_PER_USER = 104_857_600L
 private const val DEFAULT_ORPHAN_SWEEP_INTERVAL_MINUTES = 60L
 private const val DEFAULT_ORPHAN_SWEEP_MIN_AGE_MINUTES = 60L
@@ -65,6 +66,8 @@ data class AppConfig(
     val maxUploadBytes: Long,
     val maxConcurrentUploads: Int,
     val maxConcurrentDownloads: Int,
+    // Non-multipart request bodies read and parsed at once.
+    val maxConcurrentJsonBodies: Int,
     // The orphan file sweep: how often it runs (0 turns it off) and how old a file must be before it may be removed.
     val orphanSweepIntervalMinutes: Long,
     val orphanSweepMinAgeMinutes: Long,
@@ -92,7 +95,8 @@ data class AppConfig(
             "trustedProxies=$trustedProxies, rateLimitPerMinute=$rateLimitPerMinute, " +
             "rateLimitSensitivePerMinute=$rateLimitSensitivePerMinute, maxJsonBytes=$maxJsonBytes, " +
             "maxUploadBytes=$maxUploadBytes, maxConcurrentUploads=$maxConcurrentUploads, " +
-            "maxConcurrentDownloads=$maxConcurrentDownloads, orphanSweepIntervalMinutes=$orphanSweepIntervalMinutes, " +
+            "maxConcurrentDownloads=$maxConcurrentDownloads, maxConcurrentJsonBodies=$maxConcurrentJsonBodies, " +
+            "orphanSweepIntervalMinutes=$orphanSweepIntervalMinutes, " +
             "orphanSweepMinAgeMinutes=$orphanSweepMinAgeMinutes, " +
             "minClientVersion=$minClientVersion, maxStorageBytesPerUser=$maxStorageBytesPerUser, " +
             // cmpose:sharing
@@ -127,6 +131,7 @@ data class AppConfig(
                     maxUploadBytes = long("MAX_UPLOAD_BYTES", DEFAULT_MAX_UPLOAD_BYTES),
                     maxConcurrentUploads = int("MAX_CONCURRENT_UPLOADS", DEFAULT_MAX_CONCURRENT_UPLOADS),
                     maxConcurrentDownloads = int("MAX_CONCURRENT_DOWNLOADS", DEFAULT_MAX_CONCURRENT_DOWNLOADS),
+                    maxConcurrentJsonBodies = int("MAX_CONCURRENT_JSON_BODIES", DEFAULT_MAX_CONCURRENT_JSON_BODIES),
                     orphanSweepIntervalMinutes =
                     long("ORPHAN_SWEEP_INTERVAL_MINUTES", DEFAULT_ORPHAN_SWEEP_INTERVAL_MINUTES, 0L..Long.MAX_VALUE),
                     orphanSweepMinAgeMinutes =

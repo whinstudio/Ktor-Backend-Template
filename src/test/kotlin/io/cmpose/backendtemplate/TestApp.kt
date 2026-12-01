@@ -23,6 +23,7 @@ fun testConfig(appVersion: String = "test-1") = AppConfig(
     maxUploadBytes = 10_485_760L,
     maxConcurrentUploads = 4,
     maxConcurrentDownloads = 8,
+    maxConcurrentJsonBodies = 16,
     // The orphan file sweep stays off; OrphanSweeperTest runs it directly.
     orphanSweepIntervalMinutes = 0L,
     orphanSweepMinAgeMinutes = 60L,

@@ -80,6 +80,15 @@ class ItemIdorTest {
     }
 
     @Test
+    fun patchOfAMissingOrForeignItemIs404WhateverTheBody() = withApp { client ->
+        val item = client.createItem(alice)
+        assertHidden(client.patchItem(alice, "00000000-0000-0000-0000-000000000000", "not json"))
+        assertHidden(client.patchItem(bob, item.id, "not json"))
+        assertHidden(client.patchItem(bob, item.id, "[]"))
+        client.assertUnchanged(alice, item)
+    }
+
+    @Test
     fun anotherUsersCursorShowsNothingOfTheirs() = withApp { client ->
         repeat(3) { client.createItem(alice) }
         val cursor = client.itemPage(alice, "limit=1").nextCursor!!
@@ -99,6 +108,14 @@ class ItemIdorTest {
         assertHidden(client.postItem(bob, ItemDraft("Mine", spaceId = space.id)))
         client.assertUnchanged(alice, item)
         assertEquals(1, client.itemPage(alice, "spaceId=${space.id}").items.size)
+    }
+
+    @Test
+    fun viewerPatchIs404WhateverTheBody() = withApp { client ->
+        val space = client.sharedSpace(alice, "Trip", bob to Role.VIEWER)
+        val item = client.createItem(alice, ItemDraft("Tent", spaceId = space.id))
+        assertHidden(client.patchItem(bob, item.id, "not json"))
+        client.assertUnchanged(alice, item)
     }
 
     @Test

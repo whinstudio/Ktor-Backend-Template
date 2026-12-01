@@ -132,11 +132,12 @@ fun Route.itemRoutes(
         patch("/{id}") {
             // cmpose:sharing-off: val user = call.requireUser()
             call.requireUser()
+            // The item and the caller's right to change it come first: the body is only read once both are known.
+            // cmpose:sharing-off: val current = items.get(call.itemId(), user) ?: notFound()
+            val current = call.requireItem(items, spaces, Role.EDITOR)
             // Read as an object first: which fields the body names decides what changes (a `null` note clears it).
             val body = call.receive<JsonObject>()
             val patch = Json.decodeFromJsonElement(ItemPatch.serializer(), body)
-            // cmpose:sharing-off: val current = items.get(call.itemId(), user) ?: notFound()
-            val current = call.requireItem(items, spaces, Role.EDITOR)
             val item = patched(current, patch, body.keys, System.currentTimeMillis())
             invalid(itemErrors(item.title, item.note, item.dueDate))
             // cmpose:sharing-off: if (!items.update(item, user)) notFound()
