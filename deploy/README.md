@@ -155,6 +155,27 @@ means restoring that dump.
   quote personal data. An `ErrorReporter` passed in `AppDeps` (Sentry, OpenTelemetry) gets the whole exception: it
   must scrub the messages before sending them anywhere, and the privacy policy must name that service.
 
+## App Links and Universal Links
+
+Https links that open the app (once it sets `APP_LINK_HOST`) need two files on that domain, served by the server
+repository's nginx. The app's README ("App Links and Universal Links") says what goes in them.
+Put them in `/srv/app-links/.well-known/` in a folder the nginx container mounts read-only, and add to the domain's
+server block:
+
+```nginx
+location = /.well-known/assetlinks.json {
+    root /srv/app-links;
+    default_type application/json;
+}
+location = /.well-known/apple-app-site-association {
+    root /srv/app-links;
+    default_type application/json;
+}
+```
+
+Both must answer `200` over https on the exact host, with no redirect; Android and iOS do not follow one. Check with
+`curl -sI https://<domain>/.well-known/apple-app-site-association` (`content-type: application/json`).
+
 ## Quotas
 
 - A write that would pass a quota is refused with `409 QUOTA_EXCEEDED`, whose body names the quota (`quota`); the
